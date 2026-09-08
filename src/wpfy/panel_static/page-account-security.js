@@ -1,12 +1,8 @@
-/* Account security: password, second factor, and signed-in sessions.
- *
- * Everything on this page acts on the caller's own account and nothing else —
- * there is no cross-account power here to gate behind a confirm keyword, so
- * the guards are proof-of-knowledge instead: the current password for a
- * change, password plus a live code for un-enrolling the second factor.
- */
+/* Account security: password, second factor, and active sessions. */
 
-import { registerPage, el, api, toast, withBusy, copyText, formatTime, emptyRow, confirmAction } from "./panel.js";
+import {
+  registerPage, el, api, toast, withBusy, copyText, formatTime, emptyRow, confirmAction,
+} from "./panel.js";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -18,29 +14,40 @@ function card(title, subtitle, ...body) {
     el("div", { class: "card-body" }, body));
 }
 
-function field(labelText, control, hint = "") {
+function field(label, control, hint = "") {
   return el("div", { class: "mb-3" },
-    el("label", { class: "form-label", for: control.id, text: labelText }), control,
+    el("label", { class: "form-label", for: control.id, text: label }),
+    control,
     hint ? el("div", { class: "form-hint", text: hint }) : null);
 }
 
-function danger(message) {
-  return el("div", { class: "text-danger", role: "alert", text: message });
+function error(message) {
+  return el("div", { class: "alert alert-danger mb-0", role: "alert", text: message });
+}
+
+function displayTime(value) {
+  return value ? formatTime(value) : "Not reported";
+}
+
+function stateBadge(enabled, onText, offText) {
+  return el("span", {
+    class: `badge ${enabled ? "bg-green-lt text-green" : "bg-secondary-lt text-secondary"}`,
+    text: enabled ? onText : offText,
+  });
 }
 
 registerPage("account-security", async (ctx) => {
-  ctx.header({ icon: "shield-lock",
+  ctx.header({
+    icon: "shield-lock",
     title: "Security",
-    subtitle: "Password, two-factor authentication, and signed-in sessions",
+    subtitle: "Change your password, manage TOTP, and review active panel sessions.",
     breadcrumb: [["/dashboard", "Dashboard"], [null, "Security"]],
   });
 
-  const passwordMount = el("div", {});
-  const totpMount = el("div", {});
-  const sessionsMount = el("div", {});
-  ctx.mount.append(passwordMount, totpMount, sessionsMount);
-
-  /* ---- change password ---- */
+  const passwordMount = el("div", { class: "col-md-6" });
+  const totpMount = el("div", { class: "col-md-6" });
+  const sessionsMount = el("div", { class: "col-12" });
+  ctx.mount.append(el("div", { class: "row g-3" }, passwordMount, totpMount, sessionsMount));
 
   function renderPasswordCard() {
     const current = el("input", {
@@ -55,18 +62,23 @@ registerPage("account-security", async (ctx) => {
       id: "acctsec-confirm-password", class: "form-control", type: "password",
       autocomplete: "new-password",
     });
-    const change = el("button", { class: "btn btn-primary", type: "button", text: "Change password" });
+    const change = el("button", { class: "btn btn-primary", type: "button", icon: "key", text: "Change password" });
     const feedback = el("div", { class: "mt-3", "aria-live": "polite" });
 
     change.addEventListener("click", async () => {
       feedback.replaceChildren();
+      if (!current.value) {
+        feedback.replaceChildren(error("Enter your current password."));
+        current.focus();
+        return;
+      }
       if (next.value.length < MIN_PASSWORD_LENGTH) {
-        feedback.replaceChildren(danger("The new password must be at least 12 characters."));
+        feedback.replaceChildren(error("The new password must be at least 12 characters."));
         next.focus();
         return;
       }
       if (next.value !== confirm.value) {
-        feedback.replaceChildren(danger("The two new passwords do not match."));
+        feedback.replaceChildren(error("The two new passwords do not match."));
         confirm.focus();
         return;
       }
@@ -81,30 +93,25 @@ registerPage("account-security", async (ctx) => {
           current.value = "";
           next.value = "";
           confirm.value = "";
-          toast("Password changed.");
+          toast("Password changed. Other sessions were signed out.");
+          await refreshSessions();
         });
       } catch (failed) {
-        if (ctx.signal.aborted) return;
-        // The contract reserves 401 for "current password did not match". The
-        // shared transport cannot yet tell that apart from a dead session and
-        // answers both itself, so this branch records the intended wording for
-        // the moment the distinction reaches the client.
-        feedback.replaceChildren(danger(failed.status === 401 ? "Current password is incorrect." : failed.message));
+        if (!ctx.signal.aborted) feedback.replaceChildren(error(failed.message));
       }
     });
 
-    passwordMount.replaceChildren(card("Change password", "Prove the current one, then pick a new one",
+    passwordMount.replaceChildren(card(
+      "Password",
+      "Changing it revokes other sessions after the update",
       el("div", { class: "row g-2" },
-        el("div", { class: "col-md-4" }, field("Current password", current)),
-        el("div", { class: "col-md-4" }, field("New password", next, "At least 12 characters.")),
-        el("div", { class: "col-md-4" }, field("Confirm new password", confirm))),
+        el("div", { class: "col-md-6" }, field("Current password", current)),
+        el("div", { class: "col-md-6" }, field("New password", next, "At least 12 characters."))),
+      field("Confirm new password", confirm),
       el("div", { class: "btn-list" }, change),
-      feedback));
+      feedback,
+    ));
   }
-
-  renderPasswordCard();
-
-  /* ---- two-factor authentication ---- */
 
   async function refreshTotp() {
     try {
@@ -112,16 +119,16 @@ registerPage("account-security", async (ctx) => {
       if (ctx.signal.aborted) return;
       if (Boolean(me.totp_enabled)) renderTotpDisable();
       else renderTotpIdle();
-    } catch (error) {
+    } catch (failed) {
       if (!ctx.signal.aborted) {
-        totpMount.replaceChildren(card("Two-factor authentication", "",
-          el("div", { class: "alert alert-danger mb-0", role: "alert", text: `Unable to load your second-factor status: ${error.message}` })));
+        totpMount.replaceChildren(card("Two-factor authentication", "Time-based one-time password from any authenticator app",
+          error(`Unable to load second-factor status: ${failed.message}`)));
       }
     }
   }
 
   function renderTotpIdle() {
-    const begin = el("button", { class: "btn btn-primary", type: "button", text: "Begin enrollment" });
+    const begin = el("button", { class: "btn btn-primary", type: "button", icon: "shield-lock", text: "Begin enrollment" });
     begin.addEventListener("click", async () => {
       try {
         await withBusy(begin, async () => {
@@ -133,20 +140,23 @@ registerPage("account-security", async (ctx) => {
         if (!ctx.signal.aborted) toast(failed.message, true);
       }
     });
-    totpMount.replaceChildren(card("Two-factor authentication",
-      "Off — a second factor is required before this panel can be published to the internet",
-      el("p", { class: "text-secondary", text: "Add a time-based one-time password from any authenticator app. Sign-in will ask for a code from it after your password." }),
-      begin));
+    totpMount.replaceChildren(card(
+      "Two-factor authentication",
+      "Time-based one-time password from any authenticator app",
+      el("div", { class: "d-flex align-items-center gap-2 mb-3" },
+        el("span", { class: "form-label mb-0", text: "Authenticator status" }),
+        stateBadge(false, "Enabled", "Not enrolled")),
+      el("p", { class: "text-secondary", text: "Add a code from an authenticator app. Sign-in will ask for it after your password." }),
+      begin,
+    ));
   }
 
   function renderEnrollment(secret, uri) {
     const qrBox = el("div", { class: "setup-qr mb-3", role: "img", "aria-label": "Second-factor QR code" });
     if (uri && typeof QRCode !== "undefined") {
-      // The same vendored renderer the setup flow uses; it draws an image or
-      // canvas into the container at a size .setup-qr reserves.
       new QRCode(qrBox, { text: uri, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
     } else {
-      qrBox.append(el("p", { class: "text-secondary small text-center px-2", text: "QR unavailable — enter the secret below by hand." }));
+      qrBox.append(el("p", { class: "text-secondary small text-center px-2", text: "QR unavailable. Enter the secret below by hand." }));
     }
 
     const secretInput = el("input", {
@@ -173,27 +183,21 @@ registerPage("account-security", async (ctx) => {
     const feedback = el("div", { class: "mt-3", "aria-live": "polite" });
 
     cancel.addEventListener("click", async () => {
-      // Dropping the displayed secret client-side is not enough: the server
-      // keeps the pending enrollment until its TTL expires, and a later Begin
-      // would fail with "the setup TOTP secret has already been disclosed".
-      // Wait for the cancellation to land -- if it fails, keep the enroll
-      // view so the operator can retry instead of hitting a dead secret.
       try {
         await withBusy(cancel, async () => {
           await api("/api/auth/totp/pending", { method: "DELETE", signal: ctx.signal });
         });
       } catch (failed) {
-        if (!ctx.signal.aborted) feedback.replaceChildren(danger(`Cancel failed: ${failed.message}`));
+        if (!ctx.signal.aborted) feedback.replaceChildren(error(`Cancel failed: ${failed.message}`));
         return;
       }
-      if (ctx.signal.aborted) return;
-      renderTotpIdle();
+      if (!ctx.signal.aborted) renderTotpIdle();
     });
     verify.addEventListener("click", async () => {
       feedback.replaceChildren();
       const value = code.value.trim();
       if (!/^[0-9]{6}$/.test(value)) {
-        feedback.replaceChildren(danger("Enter the six-digit code from your authenticator."));
+        feedback.replaceChildren(error("Enter the six-digit code from your authenticator."));
         code.focus();
         return;
       }
@@ -205,20 +209,20 @@ registerPage("account-security", async (ctx) => {
           await refreshTotp();
         });
       } catch (failed) {
-        if (!ctx.signal.aborted) feedback.replaceChildren(danger(failed.message));
+        if (!ctx.signal.aborted) feedback.replaceChildren(error(failed.message));
       }
     });
 
-    totpMount.replaceChildren(card("Two-factor authentication",
-      "Scan, store, verify — the factor activates only after one valid code",
+    totpMount.replaceChildren(card(
+      "Two-factor authentication",
+      "Time-based one-time password from any authenticator app",
       qrBox,
-      el("div", { class: "mb-3" },
-        el("label", { class: "form-label", for: "acctsec-totp-secret", text: "Secret" }), secretInput,
-        el("div", {}, copy),
-        el("small", { class: "text-secondary d-block", text: "Can't scan the code? Enter this key into your authenticator by hand." })),
-      el("div", { class: "mb-3" }, field("Authenticator code", code)),
+      field("Secret", secretInput, "Store this secret in your authenticator app."),
+      el("div", { class: "mb-3" }, copy),
+      field("Authenticator code", code),
       el("div", { class: "btn-list" }, verify, cancel),
-      feedback));
+      feedback,
+    ));
   }
 
   function renderTotpDisable() {
@@ -230,18 +234,18 @@ registerPage("account-security", async (ctx) => {
       id: "acctsec-totp-disable-code", class: "form-control", type: "text",
       inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6",
     });
-    const disable = el("button", { class: "btn btn-danger", type: "button", text: "Disable two-factor" });
+    const disable = el("button", { class: "btn btn-outline-danger", type: "button", text: "Disable two-factor authentication" });
     const feedback = el("div", { class: "mt-3", "aria-live": "polite" });
 
     disable.addEventListener("click", async () => {
       feedback.replaceChildren();
       if (!password.value) {
-        feedback.replaceChildren(danger("Enter your password to confirm."));
+        feedback.replaceChildren(error("Enter your password to confirm."));
         password.focus();
         return;
       }
       if (!/^[0-9]{6}$/.test(code.value.trim())) {
-        feedback.replaceChildren(danger("Enter the six-digit code from your authenticator."));
+        feedback.replaceChildren(error("Enter the six-digit code from your authenticator."));
         code.focus();
         return;
       }
@@ -257,20 +261,23 @@ registerPage("account-security", async (ctx) => {
           await refreshTotp();
         });
       } catch (failed) {
-        if (!ctx.signal.aborted) feedback.replaceChildren(danger(failed.message));
+        if (!ctx.signal.aborted) feedback.replaceChildren(error(failed.message));
       }
     });
 
-    totpMount.replaceChildren(card("Two-factor authentication", "On — sign-in asks for a code after your password",
-      el("p", { class: "text-secondary", text: "Disabling removes the second factor. You can enrol again later, but publishing this panel to the internet requires one." }),
+    totpMount.replaceChildren(card(
+      "Two-factor authentication",
+      "Time-based one-time password from any authenticator app",
+      el("div", { class: "d-flex align-items-center gap-2 mb-3" },
+        el("span", { class: "form-label mb-0", text: "Authenticator status" }),
+        stateBadge(true, "Enabled", "Not enrolled")),
       el("div", { class: "row g-2" },
         el("div", { class: "col-md-6" }, field("Password", password)),
         el("div", { class: "col-md-6" }, field("Current code", code))),
       el("div", { class: "btn-list" }, disable),
-      feedback));
+      feedback,
+    ));
   }
-
-  /* ---- active sessions ---- */
 
   async function refreshSessions() {
     try {
@@ -279,8 +286,8 @@ registerPage("account-security", async (ctx) => {
       renderSessions(Array.isArray(payload.sessions) ? payload.sessions : []);
     } catch (failed) {
       if (!ctx.signal.aborted) {
-        sessionsMount.replaceChildren(card("Active sessions", "",
-          el("div", { class: "alert alert-danger mb-0", role: "alert", text: `Unable to load sessions: ${failed.message}` })));
+        sessionsMount.replaceChildren(card("Active sessions", "Revoke sessions you do not recognize",
+          error(`Unable to load sessions: ${failed.message}`)));
       }
     }
   }
@@ -290,9 +297,6 @@ registerPage("account-security", async (ctx) => {
       const id = String(entry.id ?? "");
       const revoke = el("button", { class: "btn btn-sm btn-outline-danger", type: "button", text: "Revoke" });
       revoke.addEventListener("click", async () => {
-        // Revoking is mild — the browser can sign back in — but it ends live
-        // access, so it gets the panel's standard confirm rather than a bare
-        // click, and the message differs for the session being used right now.
         const confirmed = await confirmAction({
           title: "Revoke this session?",
           message: entry.current
@@ -307,10 +311,6 @@ registerPage("account-security", async (ctx) => {
             if (ctx.signal.aborted) return;
             toast("Session revoked.");
             if (entry.current) {
-              // Revoking this browser's own session is a sign-out. The server
-              // has already dropped it, so the next authorised call walks the
-              // shell's single 401 path — state cleared, sign-in gate shown —
-              // exactly what an expired session does.
               await api("/api/auth/me").catch(() => {});
               return;
             }
@@ -321,23 +321,30 @@ registerPage("account-security", async (ctx) => {
         }
       });
       return el("tr", {},
-        el("td", { text: formatTime(entry.created) }),
-        el("td", { text: formatTime(entry.last_seen) }),
-        el("td", {}, entry.current ? el("span", { class: "badge bg-green-lt text-green", text: "Current" }) : null),
-        el("td", { class: "text-end" }, revoke));
+        el("td", {},
+          el("div", { class: "font-monospace", text: entry.current ? "Current browser" : `Session ${id}` })),
+        el("td", { class: "text-secondary", text: "Not reported" }),
+        el("td", { text: displayTime(entry.created) }),
+        el("td", {}, stateBadge(Boolean(entry.current), "Current", "Active")),
+        el("td", { class: "text-end" }, entry.current ? el("span", { class: "text-secondary small", text: "Current session" }) : revoke));
     });
 
-    sessionsMount.replaceChildren(card("Active sessions", "Every browser signed in as this account",
+    sessionsMount.replaceChildren(card(
+      "Active sessions",
+      "Revoke sessions you do not recognize",
+      el("div", { class: "alert alert-info mb-3", role: "status", text: "Session IP addresses are not exposed by the current session API." }),
       el("div", { class: "table-responsive" },
         el("table", { class: "table table-vcenter card-table mb-0" },
           el("thead", {}, el("tr", {},
+            el("th", { scope: "col", text: "Session" }),
+            el("th", { scope: "col", text: "IP" }),
             el("th", { scope: "col", text: "Created" }),
-            el("th", { scope: "col", text: "Last seen" }),
-            el("th", { scope: "col", text: "" }),
-            el("th", { scope: "col", class: "text-end", text: "" }))),
-          el("tbody", {}, sessions.length ? rows : [emptyRow(4, "clock", "No active sessions.")])))));
+            el("th", { scope: "col", text: "State" }),
+            el("th", { scope: "col", class: "text-end", text: "Action" }))),
+          el("tbody", {}, sessions.length ? rows : [emptyRow(5, "clock", "No active sessions.")]))),
+    ));
   }
 
-  await refreshTotp();
-  await refreshSessions();
+  renderPasswordCard();
+  await Promise.all([refreshTotp(), refreshSessions()]);
 });

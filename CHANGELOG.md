@@ -8,6 +8,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Documented the final panel direction in ADR 0039: a first-party no-build
+  HTML/CSS/ES-module client derived from `design/wpfy-panel-final.pen`, with
+  Tabler removed, the Pen's system-font stack used directly, and no Google
+  Sans Code or other web-font asset shipped. Local QR-code support and the
+  optional three.js r185 visualization keep their self-only-CSP constraints.
+- Implemented ADR 0039: rewrote the panel client (`panel_static/`) as the
+  no-build HTML/CSS/ES-module design. Tabler is gone; `panel.css` and the new
+  `panel-site.css` own every primitive, page modules compose classes and ship
+  no CSS of their own (`PRIMITIVES.md` is the authoring reference). Icons are
+  inline SVG symbols, the brand mark is a local PNG, and `panel.py` now serves
+  `.png` static assets. Adds design-contract tests
+  (`test_panel_design_contract.py`, `test_panel_frontend_design.py`,
+  `test_panel_site_design.py`) that fail if a page module inlines styles or
+  drifts from the Pen export.
+- Documented host-only operational SMTP alerts and delivery history in ADR
+  0040: a durable SQLite outbox and delivery ledger serviced by a private
+  one-minute systemd worker, with an explicit named administrator recipient,
+  SMTP test proof, bounded retries, and fail-pausing when the recipient is no
+  longer valid. Site containers never receive SMTP credentials.
+- Documented per-account panel preferences (theme, IANA timezone, event
+  density, and default landing page) and structured panel-managed scheduled
+  backup retention. Retention indexes only panel-managed archives, requires
+  the exact `prune scheduled backups` confirmation before deletion, and fails
+  closed on missing or invalid state. These additions do not add public CLI
+  commands; unsupported controls remain visibly labelled `Coming Soon`.
+
 - Host-derived PHP-FPM pool sizing for managed sites: `site create` and
   `site refresh` now generate a per-site `php/zz-wpfy-pool.conf`,
   bind-mounted read-only into the site's app container as a second `[www]`
@@ -176,6 +202,11 @@ claimed and none of this is validated):
   exist before any alerting code ships, and production SMTP credentials
   must not be shared directly across site containers. Documentation only;
   no feature work and nothing validated.
+- 2026-09-06 scope supersedes ADR 0032 with ADR 0039 and ADR 0037 with ADR
+  0040. The first-party Pen client, system-font choice, account preferences,
+  Coming Soon control policy, host-only durable alerts, delivery history, and
+  panel-managed retention are accepted documentation scope. No live panel,
+  systemd, SMTP, remote-storage, or archive-deletion verification is claimed.
 
 ### Validation
 

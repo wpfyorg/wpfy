@@ -1,66 +1,120 @@
 import { registerPage, el, api, pollJob, renderOneTime, stepText } from "./panel.js";
 
-function stateBadge(state) {
-  const classes = {
-    running: "bg-blue-lt text-blue", pending: "bg-blue-lt text-blue",
-    succeeded: "bg-green-lt text-green", failed: "bg-red-lt text-red",
-  };
-  return el("span", { class: `badge ${classes[state] || "bg-secondary-lt text-secondary"}`, text: state || "unknown" });
+const SECRET_KEY = /pass(word)?|secret|token|credential|private[_ -]?key/i;
+const PILL_CLASS = {
+  succeeded: "wpfy-pill",
+  failed: "wpfy-pill wpfy-pill--danger",
+  running: "wpfy-pill wpfy-pill--quiet",
+  pending: "wpfy-pill wpfy-pill--quiet",
+};
+
+function startedAt(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  return date.getTime() >= midnight.getTime()
+    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    : date.toLocaleString();
 }
 
-function stepsList(steps) {
-  return el("div", { class: "list-group list-group-flush" },
-    steps.length ? steps.map((step) => el("div", { class: "list-group-item", text: stepText(step) }))
-      : el("div", { class: "list-group-item text-secondary", text: "No steps reported yet." }));
+function statePill(state) {
+  const value = String(state || "unknown").toLowerCase();
+  return el("span", { class: PILL_CLASS[value] || "wpfy-pill wpfy-pill--quiet", text: value.toUpperCase() });
 }
 
-function resultCard(job) {
-  if (job.state === "failed") {
-    return el("div", { class: "alert alert-danger", role: "alert", text: job.result?.error || "This operation failed." });
+function section(title, description, ...body) {
+  return el("section", { class: "wpfy-section wpfy-section--roomy" },
+    el("div", { class: "wpfy-section-head" },
+      el("div", { class: "wpfy-section-copy" },
+        el("h2", { class: "wpfy-section-title", text: title }),
+        el("p", { class: "wpfy-section-desc", text: description }))),
+    ...body);
+}
+
+function stepRows(steps) {
+  if (!steps.length) {
+    return [el("div", { class: "wpfy-empty-surface" },
+      el("p", { class: "wpfy-empty-title", text: "No execution steps reported" }),
+      el("p", { class: "wpfy-empty-copy", text: "The operation has not recorded any steps yet." }))];
   }
-  if (job.state === "succeeded") {
-    const result = job.result && typeof job.result === "object" ? job.result : {};
-    const entries = Object.entries(result).filter(([, value]) => value !== null && value !== undefined);
-    return el("div", {},
-      el("div", { class: "alert alert-success", role: "status", text: "Completed successfully." }),
-      // A raw JSON.stringify of the payload is technically the truth and
-      // practically unreadable -- site.create alone returns twenty absolute
-      // paths on one line. Scalars become rows; the rest folds away.
-      entries.length ? el("dl", { class: "row mb-0" }, entries.flatMap(([key, value]) => [
-        el("dt", { class: "col-sm-3 text-secondary", text: key.replaceAll("_", " ") }),
-        el("dd", { class: "col-sm-9" }, typeof value === "object"
-          ? el("details", {}, el("summary", { class: "text-secondary", text: Array.isArray(value) ? `${value.length} item${value.length === 1 ? "" : "s"}` : "details" }),
-            el("pre", { class: "log-output mt-2 mb-0", text: JSON.stringify(value, null, 2) }))
-          : el("span", { class: "font-monospace text-break", text: String(value) })),
-      ])) : null);
+  return steps.map((step, index) => el("div", { class: "wpfy-split-row" },
+    el("div", { class: "wpfy-split-row-left" },
+      el("span", { class: "wpfy-pill", text: String(index + 1).padStart(2, "0") }),
+      el("span", { text: stepText(step) }))));
+}
+
+function safeResultValue(value) {
+  if (Array.isArray(value)) return value.map(safeResultValue);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !SECRET_KEY.test(key))
+    .map(([key, nested]) => [key, safeResultValue(nested)]));
+}
+
+function safeResultEntries(result) {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return [];
+  return Object.entries(result)
+    .filter(([key, value]) => !SECRET_KEY.test(key) && value !== null && value !== undefined)
+    .map(([key, value]) => [key, safeResultValue(value)]);
+}
+
+/** The Pen's Result card: uppercase label left, value right, one row per fact.
+ *  `state` always leads because it is the one field every job carries. */
+function resultBody(job) {
+  const entries = safeResultEntries(job.result);
+  const rows = [["state", job.state || "unknown"]];
+  if (job.domain && !entries.some(([key]) => key === "domain")) rows.push(["domain", job.domain]);
+  const scalars = entries.filter(([, value]) => typeof value !== "object");
+  const structured = entries.filter(([, value]) => typeof value === "object");
+  const nodes = [el("dl", { class: "wpfy-kv" }, [...rows, ...scalars].map(([key, value]) =>
+    el("div", { class: "wpfy-kv-row" },
+      el("dt", { text: key.replaceAll("_", " ").toUpperCase() }),
+      el("dd", { text: String(value) }))))];
+  if (job.state === "failed" && job.result?.error) {
+    nodes.unshift(el("div", { class: "alert alert-danger", role: "alert", text: String(job.result.error) }));
   }
-  return null;
+  for (const [key, value] of structured) {
+    nodes.push(el("details", {},
+      el("summary", { text: key.replaceAll("_", " ") }),
+      el("pre", { class: "log-output", text: JSON.stringify(value, null, 2) })));
+  }
+  return nodes;
 }
 
 registerPage("job-detail", async (ctx) => {
   const jobId = ctx.params.jobId;
-  const detail = el("div", { class: "card-body text-secondary", text: "Loading operation…" });
-  const stepsMount = el("div", {});
-  const resultMount = el("div", { class: "mt-3" });
-  const progress = el("div", { class: "progress progress-sm mb-3" }, el("div", { class: "progress-bar progress-bar-indeterminate" }));
-  const card = el("div", { class: "card" }, detail, el("div", { class: "card-body pt-0" }, progress, stepsMount, resultMount));
-  ctx.mount.append(card);
+  const stepsMount = el("div", { class: "wpfy-section-body" });
+  const resultMount = el("div", { class: "wpfy-section-body" });
+  const layout = el("div", { class: "wpfy-two-col" },
+    section("Execution steps", "Recorded in the order they ran", stepsMount),
+    section("Result", "Structured output retained with the event", resultMount));
+
+  ctx.header({
+    title: "Operation",
+    subtitle: "Loading operation details…",
+    breadcrumb: [["/dashboard", "Dashboard"], ["/events", "Events"], [null, "Operation"]],
+  });
+  ctx.mount.append(layout);
+  let oneTimeRendered = false;
 
   function render(job) {
-    const label = job.domain ? `${job.action} · ${job.domain}` : job.action || "Operation";
-    ctx.header({ icon: "list-check",
-      title: label,
-      subtitle: "Operation details",
-      breadcrumb: [["/dashboard", "Dashboard"], ["/events", "Events"], [null, job.action || "Operation"]],
+    const action = job.action || "operation";
+    ctx.header({
+      title: action === "site.create" && job.domain
+        ? `Create ${job.domain}`
+        : job.domain ? `${action} · ${job.domain}` : action,
+      subtitle: `Job ${job.id || jobId} · ${action} · started ${startedAt(job.created_at)}`,
+      breadcrumb: [["/dashboard", "Dashboard"], ["/events", "Events"], [null, action]],
+      actions: [statePill(job.state)],
     });
-    detail.replaceChildren(el("div", { class: "d-flex align-items-center gap-2" },
-      el("h3", { class: "card-title mb-0", text: label }), stateBadge(job.state)));
-    const steps = Array.isArray(job.steps) ? job.steps : [];
-    stepsMount.replaceChildren(stepsList(steps));
-    const active = job.state === "running" || job.state === "pending";
-    progress.classList.toggle("d-none", !active);
-    resultMount.replaceChildren(resultCard(job));
-    if (job.state === "succeeded" && job.one_time) renderOneTime("Save these credentials now", job.one_time);
+    stepsMount.replaceChildren(...stepRows(Array.isArray(job.steps) ? job.steps : []));
+    resultMount.replaceChildren(...resultBody(job));
+    if (!oneTimeRendered && job.state === "succeeded" && job.one_time) {
+      oneTimeRendered = true;
+      renderOneTime("Save these credentials now", job.one_time);
+    }
   }
 
   let job;
@@ -70,11 +124,16 @@ registerPage("job-detail", async (ctx) => {
     render(job);
   } catch (error) {
     if (ctx.signal.aborted) return;
-    ctx.header({ icon: "list-check", title: "Operation unavailable", breadcrumb: [["/dashboard", "Dashboard"], ["/events", "Events"], [null, "Operation"]] });
-    detail.replaceChildren(el("div", { class: "alert alert-danger mb-0", role: "alert" },
-      el("span", { text: error.message }),
-      error.status === 404 ? el("a", { class: "alert-link ms-2", href: "/events", dataset: { route: "true" }, text: "Open Events" }) : null));
-    progress.remove();
+    ctx.header({
+      title: "Operation unavailable",
+      subtitle: "The operation details could not be loaded.",
+      breadcrumb: [["/dashboard", "Dashboard"], ["/events", "Events"], [null, "Operation"]],
+    });
+    layout.replaceChildren(section("Operation unavailable", "Jobs live in panel memory and vanish on restart.",
+      el("div", { class: "alert alert-danger", role: "alert" },
+        el("span", { text: error.message }),
+        el("a", { class: "alert-link ms-2", href: "/events", dataset: { route: "true" }, text: "Open Events" }))));
+    layout.className = "";
     return;
   }
 
@@ -91,7 +150,6 @@ registerPage("job-detail", async (ctx) => {
     render(completed);
   } catch (error) {
     if (ctx.signal.aborted) return;
-    progress.remove();
     resultMount.replaceChildren(el("div", { class: "alert alert-danger", role: "alert" },
       el("span", { text: error.message }),
       el("a", { class: "alert-link ms-2", href: "/events", dataset: { route: "true" }, text: "Open Events" })));

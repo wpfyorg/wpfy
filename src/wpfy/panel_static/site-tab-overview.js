@@ -1,180 +1,263 @@
-import { el, api, confirmAction, withBusy, onPanelEvent, toast, formatTime, emptyRow,
-         recentOverview, renderOneTime, copyText } from "./panel.js";
+import {
+  el, icon, api, confirmAction, withBusy, onPanelEvent, toast, formatTime, formatBytes, emptyRow,
+  recentOverview, renderOneTime,
+} from "./panel.js";
+import { section, kv, tableShell, dash, isSslEnabled, siteUrl } from "./page-site.js";
 
-function card(title, body) {
-  return el("div", { class: "card mb-3" },
-    el("div", { class: "card-header" }, el("h3", { class: "card-title", text: title })),
-    el("div", { class: "card-body" }, body));
+/* The Pen's Overview is four metric cards, then two split rows:
+   Runtime controls | Site facts, and Connection details | Recent activity.
+   There is no Health card — readiness is the hero badge plus the RUNTIME
+   metric, and the per-check detail lives on Services & diagnostics. */
+
+function metric(label, value, meta) {
+  return el("div", { class: "wpfy-metric wpfy-metric--site" },
+    el("span", { class: "wpfy-metric-label", text: label }),
+    el("strong", { class: "wpfy-metric-value", text: dash(value) }),
+    el("em", { class: "wpfy-metric-meta", text: dash(meta, "") }));
 }
 
-function errorCard(message) {
-  return el("div", { class: "alert alert-danger mb-0", role: "alert", text: message });
+function isWordPress(site) {
+  return String(site?.flavor || "").toLowerCase().startsWith("wp");
 }
 
-/* `site_health` emits ready | running | degraded | down | needs-bootstrap |
-   <status>-bootstrap. It never emits "healthy", which is what this tested for,
-   so green was unreachable and a fully working site showed its status in red.
-   Anything up but not finished is amber; only "down" is red. */
-const SITE_STATUS_TONES = {
-  ready: "bg-green-lt text-green",
-  down: "bg-red-lt text-red",
-};
+const RUNNING = new Set(["running", "ready", "healthy", "up"]);
 
-function statusDot(status) {
-  const key = String(status || "").toLowerCase();
-  if (key === "ready") return "green";
-  if (key === "down") return "red";
-  return !key || key === "unknown" ? "secondary" : "yellow";
+function servicePill(status) {
+  const state = String(status || "unknown").toLowerCase();
+  if (RUNNING.has(state)) return el("span", { class: "wpfy-pill", text: state });
+  if (["unknown", "unavailable", ""].includes(state)) {
+    return el("span", { class: "wpfy-pill wpfy-pill--quiet", text: state || "unknown" });
+  }
+  if (["starting", "restarting", "degraded"].includes(state)) {
+    return el("span", { class: "wpfy-pill wpfy-pill--warn", text: state });
+  }
+  return el("span", { class: "wpfy-pill wpfy-pill--danger", text: state });
 }
 
-function statusClass(status) {
-  const key = String(status || "").toLowerCase();
-  if (SITE_STATUS_TONES[key]) return SITE_STATUS_TONES[key];
-  if (!key || key === "unknown") return "bg-secondary-lt text-secondary";
-  return "bg-yellow-lt text-yellow";
-}
-
-function renderHealth(health) {
-  const readiness = [
-    ["Scaffold", health.scaffold_ready],
-    ["Bootstrap", health.bootstrap_ready],
-    ["Runtime", health.runtime_ready],
-    ["HTTP", health.http_ready],
-  ];
-  return el("div", {},
-    el("div", { class: "d-flex align-items-center gap-2 mb-2" },
-      el("span", { class: `status status-${statusDot(health.status)}` }),
-      el("span", { class: `badge ${statusClass(health.status)}`, text: health.status || "unknown" })),
-    el("p", { class: "text-secondary", text: health.message || "No health message available." }),
-    el("ul", { class: "list-unstyled mb-0" }, readiness.map(([label, ready]) => el("li", { class: ready ? "text-green" : "text-danger" },
-      el("span", { text: ready ? "✓ " : "✕ " }), `${label}: ${ready ? "ready" : "not ready"}`))));
-}
-
-function renderFacts(site) {
-  // Domain and Site UID live in Connection details now; they describe where the
-  // site is reached, not what it is made of.
-  const facts = [
-    ["Flavor", site.flavor], ["PHP", site.php_version],
-    ["SSL", site.ssl_enabled ? "Enabled" : "Disabled"], ["Page cache", site.page_cache],
-    ["Object cache", site.object_cache], ["Cache type", site.cache_type],
-    // `site.ssl` is the mode word ("enabled"/"letsencrypt"/"disabled") and
-    // `site.redis` is "1"/"0" — neither is a path, and neither reads as
-    // anything useful raw. SSL is already covered by ssl_enabled above.
-    ["Redis", site.redis === "1" || site.redis === true ? "Enabled" : "Disabled"],
-    ["Created", formatTime(site.created_at)], ["Path", site.path], ["Compose", site.compose],
-    ["Environment", site.env], ["Nginx", site.nginx],
-  ].filter(([, value]) => value !== null && value !== undefined && value !== "");
-  return el("div", { class: "scroll-x" }, el("dl", { class: "row mb-0" }, facts.flatMap(([label, value]) => [
-    el("dt", { class: "col-sm-3", text: label }),
-    el("dd", { class: "col-sm-9 font-monospace text-break", text: String(value) }),
-  ])));
-}
-
-function activityRows(events) {
-  if (!events.length) return [emptyRow(4, "activity", "No activity recorded yet.")];
-  return events.map((event) => el("tr", {},
-    el("td", { text: formatTime(event.timestamp) }),
-    el("td", { text: event.action || "–" }),
-    el("td", {}, el("span", { class: `badge ${event.outcome === "ok" ? "bg-green-lt text-green" : "bg-red-lt text-red"}`, text: event.outcome || "unknown" })),
-    el("td", { text: event.detail || event.actor || "–" })));
-}
-
-/* Runtime actions derive from the health reading instead of always offering
-   all three: a stopped or never-bootstrapped site has nothing to stop or
-   restart. `site_health` also emits `<status>-bootstrap` variants and can be
-   unreadable entirely, and every state outside the up-set offers Start only --
-   the one action that moves those states forward. */
+/* A stopped or never-bootstrapped site has nothing to stop; a failed health
+   read resets to unknown so stale controls cannot survive. The Pen shows no
+   site-level control, but start/stop exists nowhere else in the panel, so it
+   stays in the section head rather than being dropped. */
 const RUNTIME_UP = new Set(["running", "ready", "degraded"]);
 
 export async function render(ctx, domain, site) {
   const encodedDomain = encodeURIComponent(domain);
-  const publicIp = recentOverview()?.public_ip || "";
-  const healthBody = el("div", { class: "text-secondary", text: "Loading health…" });
-  const activityBody = el("tbody", {});
-  const sftpBody = el("div", { class: "text-secondary", text: "Loading SFTP status…" });
-  const runtimeBody = el("div", { class: "text-secondary", text: "Loading health…" });
+  let health = {};
   let runtimeStatus = "";
+  let services = [];
+  let backups = [];
+  let sftpEnabled = null;
   let sftpConnection = null;
 
-  const detailList = () => {
-    // Site managers get a 403 from /api/overview, so the SFTP status payload
-    // (site-scoped) is the authoritative source for host/port/user here.
-    const ip = publicIp || sftpConnection?.host || "";
-    return [
-      ["Domain", site.domain || domain],
-      ["IP address", ip],
-      ["Site UID", site.site_uid],
-      ["SFTP host", sftpConnection?.host || ip],
-      ["SFTP port", sftpConnection?.port],
-      ["SFTP user", sftpConnection?.user],
-    ].filter(([, value]) => value !== null && value !== undefined && value !== "");
-  };
-  const detailNode = el("dl", { class: "row mb-3" });
-  const renderDetails = () => {
-    detailNode.replaceChildren(...detailList().flatMap(([label, value]) => [
-      el("dt", { class: "col-sm-3", text: label }),
-      el("dd", { class: "col-sm-9 font-monospace text-break", text: String(value) }),
-    ]));
-  };
-  renderDetails();
-  const connectionCard = card("Connection details", el("div", {},
-    detailNode,
-    el("h3", { class: "card-title", text: "SFTP" }),
-    sftpBody));
+  const metrics = el("div", { class: "wpfy-metric-band wpfy-metric-band--site" });
+  const runtimeBody = el("div", { class: "wpfy-section-body" },
+    el("p", { class: "wpfy-section-desc", text: "Loading site services…" }));
+  const runtimeActions = el("div", { class: "btn-list" });
+  const connectionBody = el("div", { class: "wpfy-section-body" });
+  const connectionActions = el("div", { class: "btn-list" });
+  const connectionStatus = el("div", {});
+  const activityRows = el("tbody", {});
 
-  ctx.mount.append(
-    card("Health", healthBody),
-    card("Runtime controls", runtimeBody),
-    card("Site facts", renderFacts(site)),
-    connectionCard,
-    card("Recent activity", el("div", { class: "table-responsive" }, el("table", { class: "table table-vcenter mb-0" },
-      el("thead", {}, el("tr", {}, el("th", { text: "Time" }), el("th", { text: "Action" }), el("th", { text: "Outcome" }), el("th", { text: "Detail" }))), activityBody))));
+  function renderMetrics() {
+    const running = services.filter((service) => RUNNING.has(String(service.status || "").toLowerCase()));
+    const tls = isSslEnabled(site) ? dash(site.ssl, "enabled") : "disabled";
+    const latest = backups[0];
+    metrics.replaceChildren(
+      metric("RUNTIME", health.status || "unknown",
+        services.length ? `${running.length}/${services.length} containers` : "no containers reported"),
+      metric("TLS", tls, isSslEnabled(site) ? "certificate state" : "no certificate configured"),
+      metric("BACKUP", latest ? formatTime(Number(latest.modified_at) * 1000) : "none",
+        latest ? formatBytes(latest.size_bytes) : "no restore point"),
+      metric("DISK", site.disk_usage || site.disk || "—", "site volumes"));
+  }
+
+  /* ---- runtime controls ---- */
+
+  function runtimeRow(service) {
+    const name = service.name || service.service || "unknown";
+    const restart = el("button", { class: "btn", type: "button" },
+      icon("refresh"), el("span", { text: "Restart" }));
+    restart.addEventListener("click", async () => {
+      const typed = await confirmAction({
+        title: `Restart ${name}?`,
+        message: "Restarting this site service briefly interrupts the site.",
+        detail: name,
+        confirmLabel: "Restart service",
+        keyword: name,
+      });
+      if (ctx.signal.aborted || typed !== name) return;
+      try {
+        await withBusy(restart, async () => {
+          const response = await api(`/api/sites/${encodedDomain}/services/${encodeURIComponent(name)}/restart`, {
+            method: "POST", body: {}, signal: ctx.signal,
+          });
+          if (ctx.signal.aborted) return;
+          if (response.ok === false) throw new Error(response.message || "Service restart failed.");
+          toast(`${name} restart requested.`);
+          await refreshServices();
+        });
+      } catch (error) {
+        if (!ctx.signal.aborted) toast(`Unable to restart ${name}: ${error.message}`, true);
+      }
+    });
+    return el("div", { class: "wpfy-split-row" },
+      el("div", { class: "wpfy-split-row-left" }, servicePill(service.status), el("span", { text: name })),
+      restart);
+  }
+
+  function siteRuntimeButton(action) {
+    const label = action[0].toUpperCase() + action.slice(1);
+    const button = el("button", { class: "btn btn-sm", type: "button", text: label });
+    button.addEventListener("click", async () => {
+      if (action !== "start") {
+        const typed = await confirmAction({
+          title: `${label} site?`,
+          message: `${label} interrupts the live site.`,
+          detail: domain,
+          confirmLabel: label,
+          keyword: domain,
+        });
+        if (ctx.signal.aborted || typed !== domain) return;
+      }
+      try {
+        await withBusy(button, async () => {
+          const response = await api(`/api/sites/${encodedDomain}/runtime`, {
+            method: "POST", body: { action }, signal: ctx.signal,
+          });
+          if (ctx.signal.aborted) return;
+          if (response.ok === false) throw new Error(response.message || `Unable to ${action} site.`);
+          toast(`Site ${action} requested.`);
+          await Promise.all([refreshHealth(), refreshServices()]);
+        });
+      } catch (error) {
+        if (!ctx.signal.aborted) toast(`Unable to ${action} site: ${error.message}`, true);
+      }
+    });
+    return button;
+  }
 
   function renderRuntimeControls() {
-    const actions = RUNTIME_UP.has(String(runtimeStatus).toLowerCase()) ? ["stop", "restart"] : ["start"];
-    const buttons = actions.map((action) => el("button", {
-      type: "button",
-      class: `btn ${action === "start" ? "btn-primary" : "btn-outline-danger"}`,
-      text: action[0].toUpperCase() + action.slice(1),
-      onclick: async (event) => {
-        if (["stop", "restart"].includes(action)) {
-          const confirmed = await confirmAction({
-            title: `${action[0].toUpperCase() + action.slice(1)} site?`,
-            message: `${action[0].toUpperCase() + action.slice(1)} interrupts the live site.`,
-            confirmLabel: action[0].toUpperCase() + action.slice(1),
-          });
-          if (ctx.signal.aborted || !confirmed) return;
-        }
-        try {
-          await withBusy(event.currentTarget, async () => {
-            await api(`/api/sites/${encodedDomain}/runtime`, { method: "POST", body: { action }, signal: ctx.signal });
-            if (ctx.signal.aborted) return;
-            await refreshHealth();
-            if (ctx.signal.aborted) return;
-            toast(`Site ${action} requested.`);
-          });
-        } catch (error) {
-          if (!ctx.signal.aborted) toast(`Unable to ${action} site: ${error.message}`, true);
-        }
-      },
-    }));
-    runtimeBody.replaceChildren(el("div", { class: "d-flex flex-wrap gap-2" }, buttons));
+    runtimeActions.replaceChildren(...(RUNTIME_UP.has(String(runtimeStatus).toLowerCase())
+      ? [siteRuntimeButton("stop"), siteRuntimeButton("restart")]
+      : [siteRuntimeButton("start")]));
+    if (!services.length) {
+      runtimeBody.replaceChildren(el("div", { class: "wpfy-empty-surface" },
+        icon("server-2", "icon"),
+        el("p", { class: "wpfy-empty-title", text: "No site services reported" }),
+        el("p", { class: "wpfy-empty-copy", text: health.message || "The site service API returned an empty list." })));
+      return;
+    }
+    runtimeBody.replaceChildren(...services.map(runtimeRow));
   }
+
+  /* ---- connection details ---- */
+
+  function sftpState() {
+    if (sftpEnabled !== true) return sftpEnabled === false ? "disabled" : "unavailable";
+    return sftpConnection?.host && sftpConnection?.port
+      ? `enabled · ${sftpConnection.host}:${sftpConnection.port}`
+      : "enabled";
+  }
+
+  function adminerState() {
+    if (site.adminer_port) return `enabled · port ${site.adminer_port}`;
+    return site.adminer_enabled === true ? "enabled" : site.adminer_enabled === false ? "disabled" : "unavailable";
+  }
+
+  async function actionSftp(name, button) {
+    try {
+      await withBusy(button, async () => {
+        const response = await api(`/api/sites/${encodedDomain}/sftp`, {
+          method: "POST", body: { action: name }, signal: ctx.signal,
+        });
+        if (ctx.signal.aborted) return;
+        if (response.ok === false) throw new Error(response.message || response.error || `Unable to ${name} SFTP.`);
+        if (response.one_time) renderOneTime(`One-time SFTP password for ${domain}`, response.one_time);
+        toast(response.message || `SFTP ${name}d.`);
+        await refreshSftp();
+      });
+    } catch (error) {
+      if (!ctx.signal.aborted) toast(`Unable to ${name} SFTP: ${error.message}`, true);
+    }
+  }
+
+  function sftpButton(action, label) {
+    const button = el("button", { class: "btn btn-sm", type: "button", text: label });
+    button.addEventListener("click", async () => {
+      if (action !== "enable") {
+        const typed = await confirmAction({
+          title: action === "disable" ? "Disable SFTP?" : "Rotate SFTP password?",
+          message: "Existing SFTP access will stop working.",
+          confirmLabel: label,
+          keyword: domain,
+        });
+        if (ctx.signal.aborted || typed !== domain) return;
+      }
+      actionSftp(action, button);
+    });
+    return button;
+  }
+
+  function renderConnection() {
+    const host = sftpConnection?.host || recentOverview()?.public_ip || "";
+    const rows = [
+      ["Site URL", siteUrl(site, domain)],
+      ["SFTP", sftpState()],
+      ["Adminer", adminerState()],
+      ["WP-CLI", isWordPress(site) ? "available" : "not applicable"],
+    ];
+    if (sftpEnabled === true && sftpConnection?.user) {
+      rows.splice(2, 0, ["SFTP user", `${sftpConnection.user}@${host || "—"}`]);
+    }
+    connectionBody.replaceChildren(kv(rows), connectionStatus);
+    connectionActions.replaceChildren(...(sftpEnabled === true
+      ? [sftpButton("rotate", "Rotate SFTP"), sftpButton("disable", "Disable SFTP")]
+      : sftpEnabled === false ? [sftpButton("enable", "Enable SFTP")] : []));
+  }
+
+  /* ---- refreshers ---- */
 
   async function refreshHealth() {
     try {
       const payload = await api(`/api/sites/${encodedDomain}/health`, { signal: ctx.signal });
       if (ctx.signal.aborted) return;
-      runtimeStatus = payload.health?.status || "";
-      healthBody.replaceChildren(renderHealth(payload.health || {}));
-    } catch (error) {
+      health = payload.health || {};
+      runtimeStatus = health.status || "";
+    } catch {
       if (ctx.signal.aborted) return;
       // An unreadable state must never keep stale Stop/Restart controls alive:
       // reset to unknown so the controls degrade to Start-only.
+      health = {};
       runtimeStatus = "";
-      healthBody.replaceChildren(errorCard(`Unable to load health: ${error.message}`));
     }
+    renderMetrics();
     renderRuntimeControls();
+  }
+
+  async function refreshServices() {
+    try {
+      const payload = await api(`/api/sites/${encodedDomain}/services`, { signal: ctx.signal });
+      if (ctx.signal.aborted) return;
+      services = Array.isArray(payload.services) ? payload.services : [];
+    } catch {
+      if (ctx.signal.aborted) return;
+      services = [];
+    }
+    renderMetrics();
+    renderRuntimeControls();
+  }
+
+  async function refreshBackups() {
+    try {
+      const payload = await api(`/api/sites/${encodedDomain}/backups`, { signal: ctx.signal });
+      if (ctx.signal.aborted) return;
+      backups = (Array.isArray(payload.backups) ? payload.backups.slice() : [])
+        .sort((left, right) => Number(right.modified_at || 0) - Number(left.modified_at || 0));
+    } catch {
+      if (ctx.signal.aborted) return;
+      backups = [];
+    }
+    renderMetrics();
   }
 
   async function refreshSftp() {
@@ -182,160 +265,64 @@ export async function render(ctx, domain, site) {
       const payload = await api(`/api/sites/${encodedDomain}/sftp`, { signal: ctx.signal });
       if (ctx.signal.aborted) return;
       sftpConnection = payload.connection || null;
-      renderDetails();
-      renderSftp(payload);
+      sftpEnabled = payload.enabled === true ? true : payload.enabled === false ? false : null;
+      connectionStatus.replaceChildren();
     } catch (failed) {
       if (ctx.signal.aborted) return;
-      renderSftp(failed.payload || { message: failed.message, ok: false });
+      sftpConnection = null;
+      sftpEnabled = null;
+      connectionStatus.replaceChildren(el("p", {
+        class: "wpfy-section-desc", role: "status",
+        text: failed.payload?.message || `SFTP status is unavailable: ${failed.message}`,
+      }));
     }
-  }
-
-  function sftpMessage(payload, fallback) {
-    return payload?.message || payload?.error || fallback;
-  }
-
-  function renderSftp(payload) {
-    const status = el("div", {
-      class: `alert alert-${payload.ok === false ? "warning" : "secondary"} mb-3`, role: "status",
-      text: sftpMessage(payload, "SFTP status is unavailable."),
-    });
-    const actionResult = el("div", { class: "mt-3" });
-
-    async function action(name, button) {
-      try {
-        await withBusy(button, async () => {
-          const response = await api(`/api/sites/${encodedDomain}/sftp`, {
-            method: "POST", body: { action: name }, signal: ctx.signal,
-          });
-          if (ctx.signal.aborted) return;
-          if (response.ok === false) throw new Error(sftpMessage(response, `Unable to ${name} SFTP.`));
-          if (response.one_time) renderOneTime(`One-time SFTP password for ${domain}`, response.one_time);
-          actionResult.replaceChildren(el("div", { class: "alert alert-success mb-0", role: "status", text: sftpMessage(response, `SFTP ${name}d.`) }));
-          await refreshSftp();
-          if (ctx.signal.aborted) return;
-          toast(`SFTP ${name}d.`);
-        });
-        if (ctx.signal.aborted) return;
-      } catch (failed) {
-        if (ctx.signal.aborted) return;
-        actionResult.replaceChildren(errorCard(`Unable to ${name} SFTP: ${failed.message}`));
-      }
-    }
-
-    // Tri-state derived strictly from payload.enabled: true renders the
-    // connection card; false renders exactly the explanation and Enable;
-    // anything else (error, missing field) renders status only — never a
-    // guessed action set.
-    const enabled = payload.enabled === true;
-    const knownDisabled = payload.enabled === false;
-
-    if (!enabled) {
-      if (!knownDisabled) {
-        sftpBody.replaceChildren(status);
-        return;
-      }
-      const enable = el("button", { class: "btn btn-primary", type: "button", text: "Enable SFTP" });
-      enable.addEventListener("click", () => action("enable", enable));
-      sftpBody.replaceChildren(
-        el("p", { class: "text-secondary mb-2", text: "Starts a per-site SFTP container on a public port and opens the firewall rule for it." }),
-        el("div", { class: "btn-list" }, enable),
-        actionResult);
-      return;
-    }
-
-    const connection = payload.connection || {};
-    const host = connection.host || recentOverview()?.public_ip || "";
-    const port = connection.port || "";
-    const user = connection.user || "";
-    let revealed = false;
-    const passwordValue = el("code", { class: "font-monospace text-break", text: "••••••••••••" });
-    const reveal = el("button", { class: "btn btn-outline-secondary btn-sm", type: "button", text: "Show" });
-    reveal.addEventListener("click", () => {
-      revealed = !revealed;
-      passwordValue.textContent = revealed ? (payload.password || "–") : "••••••••••••";
-      reveal.textContent = revealed ? "Hide" : "Show";
-    });
-
-    const detailRow = (label, valueNode) => el("div", { class: "row mb-1" },
-      el("dt", { class: "col-sm-3", text: label }),
-      el("dd", { class: "col-sm-9" }, valueNode));
-    const details = el("dl", { class: "mb-3" },
-      detailRow("Host", el("span", { class: "font-monospace text-break", text: host || "–" })),
-      detailRow("Port", el("span", { class: "font-monospace", text: port || "–" })),
-      detailRow("Username", el("span", { class: "font-monospace", text: user || "–" })),
-      detailRow("Password", el("span", { class: "d-inline-flex align-items-center gap-2" }, passwordValue, reveal)));
-
-    // The connection string is only offered when it can be valid: every field
-    // present, and IPv6 literals bracketed so `sftp://user@::1:22` never happens.
-    const connectionFields = [host, port, user].every((value) => String(value || "").trim());
-    const uriHost = host && host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-    const filezillaBlock = connectionFields ? (() => {
-      const uri = `sftp://${user}@${uriHost}:${port}`;
-      const copyUri = el("button", { class: "btn btn-outline-secondary btn-sm", type: "button", text: "Copy connection string" });
-      copyUri.addEventListener("click", async () => {
-        try {
-          await copyText(uri);
-          copyUri.textContent = "Copied";
-        } catch {
-          copyUri.textContent = "Copy failed";
-        }
-        window.setTimeout(() => { copyUri.textContent = "Copy connection string"; }, 2000);
-      });
-      return el("div", { class: "card card-sm mb-3" },
-        el("div", { class: "card-body" },
-          el("h4", { class: "card-title", text: "Connect with FileZilla" }),
-          el("p", { class: "text-secondary mb-2", text: "Protocol: SFTP · Host and port as above · Logon Type: Normal." }),
-          el("div", { class: "d-flex align-items-center gap-2" },
-            el("code", { class: "font-monospace text-break", text: uri }), copyUri)));
-    })() : null;
-
-    const rotate = el("button", { class: "btn btn-outline-danger", type: "button", text: "Rotate password" });
-    rotate.addEventListener("click", async () => {
-      const confirmed = await confirmAction({
-        title: "Rotate SFTP password?",
-        message: "The existing SFTP password will stop working.",
-        confirmLabel: "Rotate password",
-      });
-      if (ctx.signal.aborted || !confirmed) return;
-      action("rotate", rotate);
-    });
-    const disable = el("button", { class: "btn btn-outline-danger", type: "button", text: "Disable" });
-    disable.addEventListener("click", async () => {
-      const confirmed = await confirmAction({
-        title: "Disable SFTP?",
-        message: "Existing SFTP access will stop working.",
-        confirmLabel: "Disable SFTP",
-      });
-      if (ctx.signal.aborted || !confirmed) return;
-      action("disable", disable);
-    });
-
-    sftpBody.replaceChildren(status, details, filezillaBlock,
-      el("div", { class: "btn-list" }, rotate, disable), actionResult);
+    renderConnection();
   }
 
   async function refreshActivity() {
     try {
       const payload = await api(`/api/events?domain=${encodedDomain}&limit=25`, { signal: ctx.signal });
       if (ctx.signal.aborted) return;
-      activityBody.replaceChildren(...activityRows(payload.events || []));
+      const events = Array.isArray(payload.events) ? payload.events : [];
+      activityRows.replaceChildren(...(events.length
+        ? events.map((event) => el("tr", {},
+          el("td", { text: formatTime(event.timestamp) }),
+          el("td", { text: dash(event.action) }),
+          el("td", { text: dash(event.detail || event.outcome || event.actor) })))
+        : [emptyRow(3, "activity", "No activity recorded yet.")]));
     } catch (error) {
       if (ctx.signal.aborted) return;
-      activityBody.replaceChildren(el("tr", {}, el("td", { colspan: 4, class: "text-danger", text: `Unable to load recent activity: ${error.message}` })));
+      activityRows.replaceChildren(emptyRow(3, "activity", `Unable to load recent activity: ${error.message}`));
     }
   }
 
-  await Promise.all([refreshHealth(), refreshSftp(), refreshActivity()]);
+  renderMetrics();
+  renderConnection();
+  ctx.mount.append(
+    metrics,
+    el("div", { class: "wpfy-site-grid" },
+      section("Runtime controls", "Site-local services only", runtimeBody, [runtimeActions]),
+      section("Site facts", "Persisted definition and connection identity", kv([
+        ["Domain", site.domain || domain],
+        ["Site user", site.site_user || site.user || (site.site_uid ? `uid ${site.site_uid}` : null)],
+        ["Install root", site.path],
+        ["Database", site.db_name || site.database],
+        ["Network", site.network],
+        ["Redis", site.redis === "1" || site.redis === true || site.object_cache === "redis" ? "Enabled" : "Disabled"],
+      ]))),
+    el("div", { class: "wpfy-site-grid" },
+      section("Connection details", "Operator-facing endpoints", connectionBody, [connectionActions]),
+      section("Recent activity", "Last site-scoped events",
+        tableShell(["WHEN", "EVENT", "DETAIL"], activityRows))));
+
+  await Promise.all([refreshHealth(), refreshServices(), refreshBackups(), refreshSftp(), refreshActivity()]);
   if (ctx.signal.aborted) return;
-  // Stream events re-read activity at once and health on a short debounce, so a
-  // job's burst of completion events triggers one health re-render, not one per
-  // event -- the same shape page-services.js uses for its own refresh.
   let healthTimer = 0;
   ctx.onLeave(() => clearTimeout(healthTimer));
   ctx.onLeave(onPanelEvent((event) => {
     if (ctx.signal.aborted || event.domain !== domain) return;
     refreshActivity();
     clearTimeout(healthTimer);
-    healthTimer = setTimeout(() => { refreshHealth(); }, 300);
+    healthTimer = setTimeout(() => { refreshHealth(); refreshServices(); }, 300);
   }));
 }

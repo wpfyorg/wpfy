@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, backup_schedule, certificate_lifecycle, events, fail2ban_docker, fail2ban_host, files, firewall_ports, metrics, operational_inspection, panel_auth, panel_jobs, panel_setup, s3_backup, settings, smtp, sftp, telemetry
+from . import __version__, backup_schedule, certificate_lifecycle, events, fail2ban_docker, fail2ban_host, files, firewall_ports, metrics, notification_worker, notifications, operational_inspection, panel_auth, panel_jobs, panel_preferences, panel_setup, s3_backup, scheduled_backup_retention, settings, smtp, sftp, telemetry
 from . import site_cache, site_cron, site_database
 from . import php_runtime, site_configuration, site_lifecycle, site_security
 from .php_runtime import DEFAULT_PHP_VERSION, SUPPORTED_PHP_VERSIONS
@@ -79,6 +79,7 @@ _STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
+    ".png": "image/png",
     ".svg": "image/svg+xml",
 }
 _CLIENT_ROUTE_PREFIXES = (
@@ -103,9 +104,9 @@ _MAX_LOG_LINES = 2000
 # boot.
 #
 # Measured cold boot (index.html, landing on /dashboard, admin session):
-#   static: index.html, tabler.min.css, panel.css, tabler.min.js,
-#           qrcode.min.js, panel.js, page-dashboard.js (lazy-loaded page
-#           modules are fetched on first navigation, not at boot)   = 7
+#   static: index.html, panel.css, qrcode.min.js, panel.js,
+#           page-dashboard.js (lazy-loaded page modules and three.js are
+#           fetched only when their routes/visualization are used) = 5
 #   api:    setup/status, auth/me, stream (SSE open), overview (chip),
 #           system/services (chip), jobs (chip), events, overview (page),
 #           sites (page)                                            = 9
@@ -134,7 +135,8 @@ RUN_TOKEN_ADMIN = "run-token-admin"
 _ALLOWED_PANEL_FLAVORS = frozenset({"php", "html", *WORDPRESS_FLAVORS})
 _SITE_MANAGER_ALLOWED_ACTIONS = frozenset({
     "auth.me", "auth.logout", "auth.totp.enable", "auth.totp.disable", "auth.totp.cancel",
-    "auth.profile.update", "auth.password.change", "auth.sessions.list", "auth.sessions.revoke",
+    "auth.profile.update", "auth.preferences.read", "auth.preferences.update",
+    "auth.password.change", "auth.sessions.list", "auth.sessions.revoke",
     "site.list", "job.list", "job.read", "event.list", "event.stream",
 })
 
@@ -403,6 +405,9 @@ class PanelError(Exception):
 
 class _PanelHTTPServer(ThreadingHTTPServer):
     def __init__(self, *args, **kwargs):
+        # BaseServer.__init__ may call server_close() when binding fails, so
+        # cleanup state must exist before delegating to the stdlib constructor.
+        self._reaper_stop = threading.Event()
         # The address family must follow the bind address: an IPv6 public
         # address cannot be served over an AF_INET socket.
         try:
@@ -411,9 +416,6 @@ class _PanelHTTPServer(ThreadingHTTPServer):
         except ValueError:
             pass
         super().__init__(*args, **kwargs)
-        # t19: reaper stop signal so a closed panel server never leaks a
-        # forever-looping daemon thread into the process (full-suite race).
-        self._reaper_stop = threading.Event()
 
     def get_request(self):
         """Get request."""
@@ -549,6 +551,38 @@ def _principal_username(principal) -> str:
 
 def _principal_is_manager(principal) -> bool:
     return isinstance(principal, dict) and principal.get("role") == panel_auth.ROLE_SITE_MANAGER
+
+
+def _pause_alerts_if_primary_invalid() -> None:
+    """Pause alerting when its named administrator can no longer receive mail."""
+    try:
+        store = notifications.NotificationStore()
+        alert_settings = store.alert_settings()
+        if not alert_settings.enabled or alert_settings.primary_username is None:
+            return
+        notifications.recipient_email(panel_auth.get_public_user(alert_settings.primary_username))
+    except ValueError:
+        # The named recipient can no longer receive mail: pause alerting. A
+        # failed durable write here must not turn the caller's already-committed
+        # profile/user mutation into a 500 -- log and leave it for the next call.
+        try:
+            store.configure(enabled=False, primary_username=alert_settings.primary_username)
+        except Exception:
+            _LOGGER.warning("pausing alerts for an invalid recipient failed")
+    except Exception:
+        _LOGGER.warning("notification recipient revalidation failed")
+
+
+def _invalidate_smtp_alert_proof() -> None:
+    """Invalidate proof and pause alerts after the SMTP transport changes."""
+    try:
+        store = notifications.NotificationStore()
+        store.invalidate_smtp_test_proof()
+        alert_settings = store.alert_settings()
+        if alert_settings.enabled:
+            store.configure(enabled=False, primary_username=alert_settings.primary_username)
+    except Exception:
+        _LOGGER.warning("notification SMTP proof invalidation failed")
 
 
 def _origin_tuple(value: str, *, scheme: str, referer: bool = False) -> tuple[str, str, int] | None:
@@ -883,11 +917,60 @@ def _stream_publish(event: dict) -> None:
             pass  # ponytail: drop on a full queue rather than block the publisher
 
 
+def _event_notification_shape(action: str, outcome: str, job_id: str | None) -> tuple[str, str] | None:
+    if outcome != "failed" or action.startswith("notify."):
+        return None
+    if "backup" in action:
+        return "backup", "backup_failed"
+    if "restore" in action:
+        return "restore", "restore_failed"
+    if any(marker in action for marker in ("certificate", "ssl", "acme")):
+        return "certificate", "certificate_failed"
+    if any(marker in action for marker in ("traefik", "routing", "router", "exposure")):
+        return "routing", "routing_failed"
+    if any(marker in action for marker in ("firewall", "fail2ban", "basic_auth", "security", "login_shield")):
+        return "security", "security_degraded"
+    if job_id is not None:
+        return "panel_job", "panel_job_failed"
+    return None
+
+
+def _enqueue_event_notification(
+    action: str,
+    *,
+    domain: str | None,
+    outcome: str,
+    detail: str,
+    job_id: str | None,
+) -> None:
+    shape = _event_notification_shape(action, outcome, job_id)
+    if shape is None:
+        return
+    kind, failure_class = shape
+    notifications.NotificationStore().enqueue(
+        kind=kind,
+        action=action,
+        domain=domain,
+        failure_class=failure_class,
+        detail=(detail or f"{action} failed")[: notifications.MAX_DETAIL_LENGTH],
+    )
+
+
 def _emit_event(action, *, domain=None, outcome="ok", detail="", actor="cli", job_id=None) -> None:
     """Record an event and fan it out to any live /api/stream subscribers."""
     event = events.record_event(action, domain=domain, outcome=outcome, detail=detail, actor=actor, job_id=job_id)
     if event is not None:
         _stream_publish(event)
+    try:
+        _enqueue_event_notification(
+            action,
+            domain=domain,
+            outcome=outcome,
+            detail=detail,
+            job_id=job_id,
+        )
+    except Exception:
+        _LOGGER.warning("notification enqueue failed for %s", action)
 
 
 def _stream_visible(event: dict, principal) -> bool:
@@ -2261,10 +2344,23 @@ def _put_auth_profile(principal, match, query, body):
         user = panel_auth.update_profile(principal["username"], **updates)
     except ValueError as exc:
         raise PanelError(400, str(exc)) from exc
+    _pause_alerts_if_primary_invalid()
     return 200, {
         "ok": True,
         "user": {key: user[key] for key in ("username", "first_name", "last_name", "email")},
     }
+
+
+def _get_auth_preferences(principal, match, query, body):
+    return 200, panel_preferences.get_preferences(principal["username"])
+
+
+def _put_auth_preferences(principal, match, query, body):
+    try:
+        preferences = panel_preferences.put_preferences(principal["username"], body)
+    except ValueError as exc:
+        raise PanelError(400, str(exc)) from exc
+    return 200, preferences
 
 
 def _post_auth_password(principal, match, query, body):
@@ -2342,6 +2438,7 @@ def _put_user(principal, match, query, body):
         )
     except ValueError as exc:
         raise PanelError(400, str(exc)) from exc
+    _pause_alerts_if_primary_invalid()
     return 200, {"ok": True}
 
 
@@ -2350,6 +2447,7 @@ def _delete_user(principal, match, query, body):
         panel_auth.remove_user(unquote(match.group("username")))
     except ValueError as exc:
         raise PanelError(400, str(exc)) from exc
+    _pause_alerts_if_primary_invalid()
     return 200, {"ok": True}
 
 
@@ -2533,8 +2631,84 @@ def _delete_remote_backup(principal, match, query, body):
     return 200, {"ok": True}
 
 
+def _backup_schedule_payload(schedule: backup_schedule.BackupSchedule) -> dict:
+    return {
+        "cadence": schedule.cadence,
+        "time": schedule.time,
+        "weekday": schedule.weekday,
+        "destination_dir": schedule.destination_dir,
+        "upload_s3": schedule.upload_s3,
+    }
+
+
+def _get_backup_schedule(principal, match, query, body):
+    state = backup_schedule.read_schedule()
+    policy = scheduled_backup_retention.load_policy() if state.panel_managed else None
+    if state.configured:
+        schedule = _backup_schedule_payload(state.schedule) if state.schedule is not None else None
+        suggested = scheduled_backup_retention.fresh_policy().retention
+        retention = policy.retention if policy is not None else suggested
+        return 200, {
+            "configured": True,
+            "panel_managed": state.panel_managed,
+            "schedule": schedule,
+            "retention": {"daily": retention.daily, "weekly": retention.weekly},
+            "retention_enabled": bool(policy and (retention.daily or retention.weekly)),
+            "review_required": not state.panel_managed or policy is None,
+            "error": state.error,
+        }
+    fresh_schedule = backup_schedule.fresh_schedule()
+    fresh_retention = scheduled_backup_retention.fresh_policy().retention
+    return 200, {
+        "configured": False,
+        "panel_managed": False,
+        "schedule": _backup_schedule_payload(fresh_schedule),
+        "retention": {"daily": fresh_retention.daily, "weekly": fresh_retention.weekly},
+        "retention_enabled": False,
+        "review_required": True,
+        "error": None,
+    }
+
+
+def _install_schedule_with_policy(schedule, policy):
+    """Install a backup schedule and reconcile its retention policy atomically.
+
+    `policy` is the new retention policy, or ``None`` for a plain (non
+    panel-managed) schedule that prunes nothing. The prior policy is
+    snapshotted first and restored if the unit install fails, so a still-active
+    previous timer never loses its policy and a failed request never leaves a
+    half-applied one.
+    """
+    previous = scheduled_backup_retention.load_policy()
+    try:
+        if policy is None:
+            scheduled_backup_retention.delete_policy()
+        else:
+            scheduled_backup_retention.save_policy(
+                policy, confirmation=scheduled_backup_retention.PRUNE_CONFIRMATION
+            )
+    except OSError as exc:
+        raise PanelError(500, "backup retention policy could not be updated") from exc
+
+    result = backup_schedule.install_schedule(schedule, panel_managed=policy is not None)
+    if result.exit_code != 0:
+        try:
+            if previous is None:
+                scheduled_backup_retention.delete_policy()
+            else:
+                scheduled_backup_retention.restore_policy(previous)
+        except OSError as exc:
+            raise PanelError(
+                500,
+                "backup schedule install failed and the retention policy could not be rolled "
+                "back; the prior schedule may still be active with a mismatched prune policy -- "
+                "re-save the schedule to reconcile it",
+            ) from exc
+    return result
+
+
 def _put_backup_schedule(principal, match, query, body):
-    allowed = {"cadence", "time", "weekday", "destination_dir", "upload_s3"}
+    allowed = {"cadence", "time", "weekday", "destination_dir", "upload_s3", "retention", "confirm"}
     if any(key not in allowed for key in body):
         raise PanelError(400, "backup schedule contains an unsupported field")
     cadence, at = body.get("cadence"), body.get("time")
@@ -2551,7 +2725,34 @@ def _put_backup_schedule(principal, match, query, body):
     upload_s3 = body.get("upload_s3", False)
     if not isinstance(upload_s3, bool):
         raise PanelError(400, "backup upload_s3 must be a boolean")
-    result = backup_schedule.install_schedule(backup_schedule.BackupSchedule(cadence, at, destination_dir, upload_s3, weekday))
+    schedule = backup_schedule.BackupSchedule(cadence, at, destination_dir, upload_s3, weekday)
+    retention_body = body.get("retention")
+    if retention_body is None:
+        # A schedule rewritten without retention drops any previously saved
+        # prune policy so the runner cannot apply stale counts; a failed
+        # install restores it (see _install_schedule_with_policy).
+        result = _install_schedule_with_policy(schedule, None)
+        return _operation_status(result), _runtime_payload(result)
+    if not isinstance(retention_body, dict) or set(retention_body) != {"daily", "weekly"}:
+        raise PanelError(400, "retention requires daily and weekly values")
+    daily, weekly = retention_body.get("daily"), retention_body.get("weekly")
+    if (
+        not isinstance(daily, int) or isinstance(daily, bool) or daily < 0
+        or not isinstance(weekly, int) or isinstance(weekly, bool) or weekly < 0
+    ):
+        raise PanelError(400, "retention daily and weekly values must be non-negative integers")
+    policy = scheduled_backup_retention.ScheduledBackupRetentionPolicy(
+        scheduled_backup_retention.RetentionPolicy(daily=daily, weekly=weekly)
+    )
+    confirmation = body.get("confirm")
+    if (daily or weekly) and not scheduled_backup_retention.validate_prune_confirmation(
+        confirmation if isinstance(confirmation, str) else ""
+    ):
+        raise PanelError(
+            400,
+            f'confirmation must equal "{scheduled_backup_retention.PRUNE_CONFIRMATION}"',
+        )
+    result = _install_schedule_with_policy(schedule, policy)
     return _operation_status(result), _runtime_payload(result)
 
 
@@ -2748,6 +2949,7 @@ def _put_smtp(principal, match, query, body):
             raise PanelError(400, "no stored password to keep; enter the SMTP password") from exc
     config = smtp.SMTPConfig(**{**body, "password": password})
     smtp.write_smtp_config(config)
+    _invalidate_smtp_alert_proof()
     return 200, {"config": _smtp_config_payload(config)}
 
 
@@ -2759,16 +2961,100 @@ def _post_smtp_test(principal, match, query, body):
         message = smtp.send_test_message(config, body["recipient"])
     except smtp.SMTPConfigError as exc:
         if "config" in locals():
+            try:
+                notifications.NotificationStore().record_test_attempt(
+                    recipient=body["recipient"], sent=False, error=str(exc),
+                )
+            except (ValueError, notifications.NotificationStoreError):
+                pass
             raise PanelError(400, smtp.redact_smtp_secret(str(exc), config)) from exc
         raise PanelError(400, str(exc)) from exc
     except (OSError, ValueError) as exc:
+        try:
+            notifications.NotificationStore().record_test_attempt(
+                recipient=body["recipient"], sent=False, error=str(exc),
+            )
+        except (ValueError, notifications.NotificationStoreError):
+            pass
         raise PanelError(500, smtp.redact_smtp_secret(str(exc), config)) from exc
-    return 200, {"message": smtp.redact_smtp_secret(message, config)}
+    # The message is already delivered; a failure to write the durable
+    # attempt/proof state must not turn a successful test into a 500.
+    payload = {"message": smtp.redact_smtp_secret(message, config)}
+    try:
+        store = notifications.NotificationStore()
+        store.record_test_attempt(recipient=body["recipient"], sent=True)
+        store.record_smtp_test_proof(
+            notification_worker.transport_fingerprint(config),
+            secrets.token_urlsafe(32),
+        )
+    except (ValueError, notifications.NotificationStoreError) as exc:
+        payload["warning"] = f"test message sent, but recording it failed: {type(exc).__name__}"
+    return 200, payload
 
 
 def _delete_smtp(principal, match, query, body):
     smtp.clear_smtp_config()
+    _invalidate_smtp_alert_proof()
     return 200, {"ok": True}
+
+
+def _get_notification_alerts(principal, match, query, body):
+    alert_settings = notifications.NotificationStore().alert_settings()
+    return 200, {
+        "enabled": alert_settings.enabled,
+        "primary_username": alert_settings.primary_username,
+    }
+
+
+def _put_notification_alerts(principal, match, query, body):
+    if set(body) != {"enabled", "primary_username"} or not isinstance(body.get("enabled"), bool):
+        raise PanelError(400, "alerts require enabled and primary_username")
+    username = body.get("primary_username")
+    if username is not None and not isinstance(username, str):
+        raise PanelError(400, "primary_username must be a string or null")
+
+    store = notifications.NotificationStore()
+    if body["enabled"]:
+        if not username or username == RUN_TOKEN_ADMIN:
+            raise PanelError(400, "alerts require a named administrator recipient")
+        try:
+            notifications.recipient_email(panel_auth.get_public_user(username))
+        except ValueError as exc:
+            raise PanelError(400, "primary recipient must be an administrator with a valid saved email") from exc
+        try:
+            config = smtp.load_smtp_config()
+        except smtp.SMTPConfigError as exc:
+            raise PanelError(409, "configure SMTP and send a successful test before enabling alerts") from exc
+        fingerprint = notification_worker.transport_fingerprint(config)
+        if not store.has_smtp_test_proof(fingerprint):
+            raise PanelError(409, "send a successful SMTP test for the current transport before enabling alerts")
+        worker = notification_worker.install_worker()
+        if worker.exit_code != 0:
+            raise PanelError(500, f"notification worker installation failed: {worker.message}")
+        alert_settings = store.configure(enabled=True, primary_username=username)
+        return 200, {
+            "enabled": alert_settings.enabled,
+            "primary_username": alert_settings.primary_username,
+            "worker": _runtime_payload(worker),
+        }
+
+    alert_settings = store.configure(enabled=False, primary_username=username)
+    worker = notification_worker.disable_worker()
+    return 200, {
+        "enabled": alert_settings.enabled,
+        "primary_username": alert_settings.primary_username,
+        "worker": _runtime_payload(worker),
+    }
+
+
+def _get_notification_deliveries(principal, match, query, body):
+    raw_limit = (query.get("limit") or ["50"])[0]
+    try:
+        limit = int(raw_limit)
+        deliveries = notifications.NotificationStore().delivery_history(limit=limit)
+    except (TypeError, ValueError) as exc:
+        raise PanelError(400, "limit must be an integer between 1 and 200") from exc
+    return 200, {"deliveries": deliveries}
 
 
 def _get_instance(principal, match, query, body):
@@ -3422,6 +3708,14 @@ _ROUTES = (
         _put_auth_profile, RouteMeta("auth.profile.update", "session", True),
     ),
     Route(
+        "GET", re.compile(r"^/api/auth/preferences$"),
+        _get_auth_preferences, RouteMeta("auth.preferences.read", "session"),
+    ),
+    Route(
+        "PUT", re.compile(r"^/api/auth/preferences$"),
+        _put_auth_preferences, RouteMeta("auth.preferences.update", "session", True),
+    ),
+    Route(
         "POST", re.compile(r"^/api/auth/password$"),
         _post_auth_password, RouteMeta("auth.password.change", "session", True),
     ),
@@ -3475,6 +3769,7 @@ _ROUTES = (
     Route("GET", re.compile(r"^/api/backup/remote$"), _get_remote_backup, RouteMeta("backup.remote.read", "system")),
     Route("PUT", re.compile(r"^/api/backup/remote$"), _put_remote_backup, RouteMeta("backup.remote.write", "system", True)),
     Route("DELETE", re.compile(r"^/api/backup/remote$"), _delete_remote_backup, RouteMeta("backup.remote.clear", "system", True, True)),
+    Route("GET", re.compile(r"^/api/backup/schedule$"), _get_backup_schedule, RouteMeta("backup.schedule.read", "system")),
     Route("PUT", re.compile(r"^/api/backup/schedule$"), _put_backup_schedule, RouteMeta("backup.schedule.write", "system", True)),
     Route("DELETE", re.compile(r"^/api/backup/schedule$"), _delete_backup_schedule, RouteMeta("backup.schedule.disable", "system", True, True)),
     Route("GET", re.compile(r"^/api/firewall$"), _get_firewall, RouteMeta("firewall.read", "system")),
@@ -3488,6 +3783,9 @@ _ROUTES = (
     Route("PUT", re.compile(r"^/api/notifications/smtp$"), _put_smtp, RouteMeta("notify.smtp.write", "system", True)),
     Route("POST", re.compile(r"^/api/notifications/smtp/test$"), _post_smtp_test, RouteMeta("notify.smtp.test", "system", True)),
     Route("DELETE", re.compile(r"^/api/notifications/smtp$"), _delete_smtp, RouteMeta("notify.smtp.clear", "system", True, True)),
+    Route("GET", re.compile(r"^/api/notifications/alerts$"), _get_notification_alerts, RouteMeta("notify.alerts.read", "system")),
+    Route("PUT", re.compile(r"^/api/notifications/alerts$"), _put_notification_alerts, RouteMeta("notify.alerts.write", "system", True)),
+    Route("GET", re.compile(r"^/api/notifications/deliveries$"), _get_notification_deliveries, RouteMeta("notify.deliveries.read", "system")),
     Route("GET", re.compile(r"^/api/instance$"), _get_instance, RouteMeta("instance.read", "system")),
     Route("GET", re.compile(r"^/api/security/basic-auth$"), _get_basic_auth_inventory, RouteMeta("security.basicauth.list", "system")),
     Route("GET", re.compile(r"^/api/jobs$"), _get_jobs, RouteMeta("job.list", "system")),

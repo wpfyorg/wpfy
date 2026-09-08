@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>wpfy panel</title>
-<link rel="stylesheet" href="/tabler.min.css">
 <link rel="stylesheet" href="/panel.css">
+<link rel="stylesheet" href="/panel-site.css">
 <link rel="icon" href="data:,">
 </head>
 <body>
@@ -16,285 +16,247 @@
   </div>
 </noscript>
 
-<!-- Icon sprite: Tabler Icons 3.36.0 (MIT), outline set. Inlined because the
-     panel serves no third-party asset and _STATIC_TYPES ships no webfont. -->
+<!-- First-party outline icon sprite. Kept inline so the panel needs no icon
+     package, webfont, or additional asset request. -->
 <svg xmlns="http://www.w3.org/2000/svg" class="d-none" aria-hidden="true" focusable="false"><defs>
-<symbol id="i-layout-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /></symbol>
-<symbol id="i-world" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M3.6 9h16.8" /><path d="M3.6 15h16.8" /><path d="M11.5 3a17 17 0 0 0 0 18" /><path d="M12.5 3a17 17 0 0 1 0 18" /></symbol>
-<symbol id="i-list-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5l1.5 1.5l2.5 -2.5" /><path d="M3.5 11.5l1.5 1.5l2.5 -2.5" /><path d="M3.5 17.5l1.5 1.5l2.5 -2.5" /><path d="M11 6l9 0" /><path d="M11 12l9 0" /><path d="M11 18l9 0" /></symbol>
-<symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8l4 -16l3 8h4" /></symbol>
-<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" /><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /><path d="M21 21v-2a4 4 0 0 0 -3 -3.85" /></symbol>
-<symbol id="i-server-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4m0 3a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3z" /><path d="M3 12m0 3a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3z" /><path d="M7 8l0 .01" /><path d="M7 16l0 .01" /><path d="M11 8h6" /><path d="M11 16h6" /></symbol>
-<symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z" /><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></symbol>
-<symbol id="i-info-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 9h.01" /><path d="M11 12h1v4h1" /></symbol>
-<symbol id="i-cloud-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.6 4.4 0 0 1 0 -9a5 4.5 0 0 1 11 2h1a3.5 3.5 0 0 1 0 7h-1" /><path d="M9 15l3 -3l3 3" /><path d="M12 12l0 9" /></symbol>
-<symbol id="i-shield-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /><path d="M12 11m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M12 12l0 2.5" /></symbol>
-<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0z" /><path d="M15 9h.01" /></symbol>
-<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" /><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7" /></symbol>
-<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" /></symbol>
-<symbol id="i-menu-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l16 0" /><path d="M4 12l16 0" /><path d="M4 18l16 0" /></symbol>
-<symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" /><path d="M9 12h12l-3 -3" /><path d="M18 15l3 -3" /></symbol>
-<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l0 14" /><path d="M5 12l14 0" /></symbol>
-<symbol id="i-database" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6m-8 0a8 3 0 1 0 16 0a8 3 0 1 0 -16 0" /><path d="M4 6v6a8 3 0 0 0 16 0v-6" /><path d="M4 12v6a8 3 0 0 0 16 0v-6" /></symbol>
-<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" /></symbol>
-<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 7v5l3 3" /></symbol>
-<symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" /><path d="M3 7l9 6l9 -6" /></symbol>
-<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" /><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" /></symbol>
-<symbol id="i-device-floppy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2" /><path d="M12 14m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M14 4l0 4l-6 0l0 -4" /></symbol>
-<symbol id="i-player-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13 -8z" /></symbol>
-<symbol id="i-alert-triangle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" /><path d="M12 16h.01" /></symbol>
-<symbol id="i-terminal-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3l-3 3" /><path d="M13 15l3 0" /><path d="M3 4m0 2a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" /></symbol>
-<symbol id="i-external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6" /><path d="M11 13l9 -9" /><path d="M15 4h5v5" /></symbol>
-<symbol id="i-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12c2 -2.96 0 -7 -1 -8c0 3.038 -1.773 4.741 -3 6c-1.226 1.26 -2 3.24 -2 5a6 6 0 1 0 12 0c0 -1.532 -1.056 -3.94 -2 -5c-1.786 3 -2.791 3 -4 2z" /></symbol>
-<symbol id="i-circle-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M9 12l2 2l4 -4" /></symbol>
-<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" /><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" /></symbol>
+<symbol id="i-layout-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/></symbol>
+<symbol id="i-world" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.8" ry="8.5"/><path d="M4 9.5h16M4 14.5h16"/></symbol>
+<symbol id="i-list-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 6 1.4 1.4 2.6-2.8m-4 7.4 1.4 1.4 2.6-2.8m-4 7.4 1.4 1.4 2.6-2.8"/><path d="M10.5 6h10M10.5 12h10M10.5 18h10"/></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,13 7,13 9.5,7 13,18 16,10 18,13 21,13"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8.5" cy="8" r="3"/><path d="M3.5 19c.6-3.1 2.2-4.7 5-4.7s4.4 1.6 5 4.7"/><circle cx="17" cy="9" r="2.3"/><path d="M15 14.2c3.1-.3 5 .9 5.5 3.6"/></symbol>
+<symbol id="i-server-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="6.5" rx="2"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="2"/><circle cx="7" cy="7.25" r=".6" fill="currentColor" stroke="none"/><circle cx="7" cy="16.75" r=".6" fill="currentColor" stroke="none"/><path d="M11 7.25h6M11 16.75h6"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--wpfy-surface, white)"/><circle cx="15" cy="12" r="2" fill="var(--wpfy-surface, white)"/><circle cx="11" cy="18" r="2" fill="var(--wpfy-surface, white)"/></symbol>
+<symbol id="i-info-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/><path d="M12 11v5"/></symbol>
+<symbol id="i-cloud-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 18.5h10.8a3.7 3.7 0 0 0 .4-7.4 5.8 5.8 0 0 0-11.2-1.3 4.4 4.4 0 0 0 0 8.7Z"/><path d="M12 18v-7m-3 3 3-3 3 3"/></symbol>
+<symbol id="i-shield-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5c2.5 1.8 5.2 2.6 8 2.6 0 7-2.7 11.7-8 14.4C6.7 17.8 4 13.1 4 6.1c2.8 0 5.5-.8 8-2.6Z"/><rect x="9" y="10.5" width="6" height="5" rx="1.2"/><path d="M10.5 10.5V9a1.5 1.5 0 0 1 3 0v1.5"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="8.5" r="4"/><path d="m12.5 11.5-8 8m2-2 2 2m1-5 2 2"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.7"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4m10.2 10.2 1.4 1.4m0-13-1.4 1.4M6.9 17.1l-1.4 1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.8 15.7A7.7 7.7 0 0 1 8.3 5.2 8.5 8.5 0 1 0 18.8 15.7Z"/></symbol>
+<symbol id="i-menu-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7"/><path d="M10 12h10m-3.5-3.5L20 12l-3.5 3.5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-database" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7Z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m4.5 7 7.5 6 7.5-6"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V4.5h6V7m2.5 0-.8 12.5h-9.4L6.5 7M10 11v5M14 11v5"/></symbol>
+<symbol id="i-device-floppy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 4h12l4 4v12H4V4Z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/></symbol>
+<symbol id="i-player-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5 19 12 8 18.5v-13Z"/></symbol>
+<symbol id="i-alert-triangle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 21 20H3L12 3.5Z"/><path d="M12 9v5"/><circle cx="12" cy="17" r=".7" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-terminal-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+<symbol id="i-external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5"/><path d="m12 12 8-8m-5 0h5v5"/></symbol>
+<symbol id="i-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3.5c.6 3-1.5 4.2-3.1 6.1C8.4 11.3 8 13 8.7 14.7c.5-1.3 1.4-2.3 2.7-3 .1 2.3 2.1 2.6 2.1 5.1 0 1.7-.9 3-2.4 3.7 4.4.4 7.4-2.4 7.4-6.4 0-4-2.3-7.2-5.5-10.6Z"/></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.3 2.4 4.8-5"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 9A8 8 0 0 0 6.2 6.2L4 8.4M4 4.5v3.9h3.9M4.5 15A8 8 0 0 0 17.8 17.8l2.2-2.2M20 19.5v-3.9h-3.9"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M6.5 12h11M10 17h4"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+<symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4M10 6l-6 6 6 6"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m14.5 6.5 3 3"/></symbol>
+<symbol id="i-boxes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="8" height="8" rx="1.4"/><rect x="13" y="13" width="8" height="8" rx="1.4"/><rect x="8" y="3" width="8" height="8" rx="1.4"/></symbol>
+<symbol id="i-folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7Z"/><path d="M12 11v6M9 14h6"/></symbol>
 </defs></svg>
 
-<!-- ------------------------------------------------------------------ -->
-<!-- First-run setup                                                      -->
-<!-- ------------------------------------------------------------------ -->
-<div id="setup" class="page page-center d-none">
-  <div class="container container-tight py-4">
-    <div class="text-center mb-4">
-      <span class="navbar-brand navbar-brand-autodark">wpfy <span class="text-secondary">first-run setup</span></span>
+<!-- First-run setup -->
+<section id="setup" class="wpfy-access-screen d-none" aria-labelledby="setup-title">
+  <aside class="wpfy-access-rail" aria-label="WPFY platform summary">
+    <div class="wpfy-access-brand"><img src="/wpfy-logo-all-white-1x.png" alt="wpfy"></div>
+    <div class="wpfy-access-copy">
+      <p class="wpfy-eyebrow">CONTROL PLANE</p>
+      <h1>One VPS. Sealed sites.<br>Operational clarity.</h1>
+      <p>Docker-first WordPress hosting with isolated site stacks, a shared edge proxy, and a panel built for operators.</p>
     </div>
-    <ol class="steps steps-counter steps-green mb-4" aria-label="Setup progress">
-      <li class="step-item active" id="setup-step-one">Account</li>
-      <li class="step-item" id="setup-step-two">Two-factor authentication</li>
-    </ol>
+    <div class="wpfy-access-facts" aria-label="Platform facts">
+      <span>LOCAL PANEL · 127.0.0.1</span>
+      <span>TRAEFIK EDGE · SHARED</span>
+      <span>SITE RUNTIMES · ISOLATED</span>
+    </div>
+  </aside>
+  <main class="wpfy-access-main">
+    <div class="wpfy-access-stack">
+      <ol class="wpfy-steps" aria-label="Setup progress">
+        <li class="active" id="setup-step-one"><span>1</span>Account</li>
+        <li id="setup-step-two"><span>2</span>Two-factor authentication</li>
+      </ol>
 
-    <div class="card card-md" id="setup-account">
-      <div class="card-body">
-        <h1 class="card-title text-center mb-2" id="setup-title">Create the panel administrator</h1>
-        <p class="text-secondary" id="setup-intro">This is the only browser setup window. Use the run token printed by <code>wpfy panel</code>; once the account exists, setup closes permanently.</p>
-        <form id="setup-account-form">
-          <div class="row g-2">
-            <div class="col-md-6"><div class="mb-3"><label class="form-label" for="setup-first-name">First name</label><input id="setup-first-name" class="form-control" type="text" autocomplete="given-name" required></div></div>
-            <div class="col-md-6"><div class="mb-3"><label class="form-label" for="setup-last-name">Last name</label><input id="setup-last-name" class="form-control" type="text" autocomplete="family-name" required></div></div>
-            <div class="col-md-6"><div class="mb-3"><label class="form-label" for="setup-username">Username</label><input id="setup-username" class="form-control" type="text" autocomplete="username" required></div></div>
-            <div class="col-md-6"><div class="mb-3"><label class="form-label" for="setup-email">Email</label><input id="setup-email" class="form-control" type="email" autocomplete="email" required></div></div>
-            <div class="col-md-6"><div class="mb-3"><label class="form-label" for="setup-password">Password</label><input id="setup-password" class="form-control" type="password" autocomplete="new-password" required></div></div>
-            <div class="col-md-6"><div class="mb-3"><label class="form-label" for="setup-confirm-password">Confirm password</label><input id="setup-confirm-password" class="form-control" type="password" autocomplete="new-password" required></div></div>
+      <section class="wpfy-access-card" id="setup-account">
+        <div class="wpfy-access-card-head">
+          <p class="wpfy-eyebrow">FIRST-RUN SETUP</p>
+          <h2 id="setup-title">Create the panel administrator</h2>
+          <p id="setup-intro">This account owns the first-run setup and can manage every site.</p>
+        </div>
+        <form id="setup-account-form" class="wpfy-form-stack">
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label" for="setup-first-name">First name</label><input id="setup-first-name" class="form-control" type="text" autocomplete="given-name" required></div>
+            <div class="col-md-6"><label class="form-label" for="setup-last-name">Last name</label><input id="setup-last-name" class="form-control" type="text" autocomplete="family-name" required></div>
+            <div class="col-md-6"><label class="form-label" for="setup-username">Username</label><input id="setup-username" class="form-control" type="text" autocomplete="username" required></div>
+            <div class="col-md-6"><label class="form-label" for="setup-email">Email</label><input id="setup-email" class="form-control" type="email" autocomplete="email" required></div>
+            <div class="col-md-6"><label class="form-label" for="setup-password">Password</label><input id="setup-password" class="form-control" type="password" autocomplete="new-password" required></div>
+            <div class="col-md-6"><label class="form-label" for="setup-confirm-password">Confirm password</label><input id="setup-confirm-password" class="form-control" type="password" autocomplete="new-password" required></div>
           </div>
           <label class="form-check"><input id="setup-license" class="form-check-input" type="checkbox" required><span class="form-check-label">I accept the repository <code>LICENSE</code> and understand this software is provided without warranty.</span></label>
-          <label class="form-check"><input id="setup-telemetry" class="form-check-input" type="checkbox" checked><span class="form-check-label">Share anonymous usage statistics (optional; you can disable this later).</span></label>
-          <div class="form-footer">
-            <button class="btn btn-primary w-100" type="submit">Create administrator</button>
-          </div>
-          <p id="setup-account-error" class="text-danger mt-3 d-none" role="alert"></p>
+          <label class="form-check"><input id="setup-telemetry" class="form-check-input" type="checkbox" checked><span class="form-check-label">Share anonymous usage statistics. You can disable this later.</span></label>
+          <button class="btn btn-primary w-100" type="submit">Create administrator</button>
+          <p class="form-hint">The panel stores a password hash only. You can add TOTP on the next step.</p>
+          <p id="setup-account-error" class="text-danger d-none" role="alert"></p>
         </form>
-      </div>
-    </div>
+      </section>
 
-    <div class="card card-md d-none" id="setup-totp">
-      <div class="card-body">
-        <h1 class="card-title text-center mb-2" id="setup-totp-title">Add a second factor</h1>
-        <p class="text-secondary">Scan this QR code with an authenticator, or enter the secret manually. The factor is stored only after one valid code is checked.</p>
-        <div class="mb-3"><div id="setup-qr" class="setup-qr" aria-label="TOTP QR code"></div></div>
-        <div class="mb-3">
-          <label class="form-label" for="setup-totp-secret">Secret</label>
-          <input id="setup-totp-secret" class="form-control font-monospace" type="text" readonly>
-          <button class="btn btn-sm btn-link mt-1" id="btn-setup-totp-copy" type="button">Copy secret</button>
-          <small class="text-secondary d-block">Can't scan the code? Enter this key into your authenticator by hand.</small>
+      <section class="wpfy-access-card d-none" id="setup-totp">
+        <div class="wpfy-access-card-head">
+          <p class="wpfy-eyebrow">SECOND FACTOR</p>
+          <h2 id="setup-totp-title">Set up two-factor authentication</h2>
+          <p>Scan the QR code with your authenticator app. If you can’t scan it, enter the setup key manually.</p>
         </div>
-        <div class="mb-3"><label class="form-label" for="setup-totp-code">Authenticator code</label><input id="setup-totp-code" class="form-control" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"></div>
-        <div class="btn-list mt-3">
-          <button class="btn btn-primary" id="btn-setup-totp-verify" type="button">Verify and enable</button>
-          <button class="btn btn-link" id="btn-setup-totp-skip" type="button">Skip for now</button>
+        <div class="wpfy-qr-panel">
+          <div id="setup-qr" class="setup-qr" aria-label="TOTP QR code"></div>
+          <div>
+            <strong>Scan with your authenticator</strong>
+            <p class="text-secondary">Open your authenticator app and scan this code, then enter the generated 6-digit code.</p>
+          </div>
         </div>
-        <div id="setup-totp-warning" class="alert alert-warning mt-3 d-none" role="alert">Without a second factor you cannot publish this panel to the internet. <code>wpfy panel expose</code> will refuse until a factor is enrolled.</div>
-        <button class="btn btn-warning d-none" id="btn-setup-totp-confirm-skip" type="button">I understand — skip TOTP</button>
-        <p id="setup-totp-status" class="text-secondary mt-3 mb-0" role="status"></p>
-      </div>
+        <div class="wpfy-form-stack">
+          <div><label class="form-label" for="setup-totp-secret">Setup key (manual)</label><div class="input-group"><input id="setup-totp-secret" class="form-control font-monospace" type="text" readonly><button class="btn" id="btn-setup-totp-copy" type="button">Copy</button></div></div>
+          <div><label class="form-label" for="setup-totp-code">6-digit verification code</label><input id="setup-totp-code" class="form-control" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"></div>
+          <div class="btn-list"><button class="btn btn-primary" id="btn-setup-totp-verify" type="button">Enable two-factor authentication</button><button class="btn btn-link" id="btn-setup-totp-skip" type="button">Skip for now</button></div>
+          <div id="setup-totp-warning" class="alert alert-warning d-none" role="alert">Without a second factor you cannot publish this panel to the internet. <code>wpfy panel expose</code> will refuse until a factor is enrolled.</div>
+          <button class="btn btn-warning d-none" id="btn-setup-totp-confirm-skip" type="button">I understand — skip TOTP</button>
+          <p id="setup-totp-status" class="text-secondary mb-0" role="status"></p>
+          <p class="form-hint">Keep the setup key somewhere secure before continuing. It can be used to re-enroll an authenticator.</p>
+        </div>
+      </section>
     </div>
-  </div>
-</div>
+  </main>
+</section>
 
-<!-- ------------------------------------------------------------------ -->
-<!-- Sign in                                                              -->
-<!-- ------------------------------------------------------------------ -->
-<div id="gate" class="page page-center d-none">
-  <div class="container container-tight py-4">
-    <div class="text-center mb-4">
-      <span class="navbar-brand navbar-brand-autodark">wpfy <span class="text-secondary">control panel</span></span>
+<!-- Sign in -->
+<section id="gate" class="wpfy-access-screen d-none" aria-labelledby="login-title">
+  <aside class="wpfy-access-rail" aria-label="WPFY platform summary">
+    <div class="wpfy-access-brand"><img src="/wpfy-logo-all-white-1x.png" alt="wpfy"></div>
+    <div class="wpfy-access-copy">
+      <p class="wpfy-eyebrow">CONTROL PLANE</p>
+      <h1>One VPS. Sealed sites.<br>Operational clarity.</h1>
+      <p>Docker-first WordPress hosting with isolated site stacks, a shared edge proxy, and a panel built for operators.</p>
     </div>
-    <form id="login-form" class="card card-md">
-      <div class="card-body">
-        <h1 class="card-title text-center mb-2">Sign in</h1>
-        <p class="text-secondary text-center">Use the account configured on this server.</p>
-        <div id="login-credentials">
-          <div class="mb-3"><label class="form-label" for="login-username">Username</label><input id="login-username" class="form-control" type="text" autocomplete="username" required></div>
-          <div class="mb-3"><label class="form-label" for="login-password">Password</label><input id="login-password" class="form-control" type="password" autocomplete="current-password" required></div>
+    <div class="wpfy-access-facts" aria-label="Platform facts">
+      <span>LOCAL PANEL · 127.0.0.1</span>
+      <span>TRAEFIK EDGE · SHARED</span>
+      <span>SITE RUNTIMES · ISOLATED</span>
+    </div>
+  </aside>
+  <main class="wpfy-access-main">
+    <form id="login-form" class="wpfy-access-card">
+      <div class="wpfy-access-card-head">
+        <p class="wpfy-eyebrow">OPERATOR CONSOLE</p>
+        <h2 id="login-title">Sign in to WPFY</h2>
+        <p id="login-subtitle">Use your panel account to open the local operator console.</p>
+      </div>
+      <div class="wpfy-form-stack">
+        <div id="login-credentials" class="wpfy-form-stack">
+          <div><label class="form-label" for="login-username">Username</label><input id="login-username" class="form-control" type="text" autocomplete="username" required></div>
+          <div><label class="form-label" for="login-password">Password</label><input id="login-password" class="form-control" type="password" autocomplete="current-password" required></div>
         </div>
-        <!-- Second factor, hidden until the server answers the first step with
-             mfa_required and a single-use challenge. A rejected code burns that
-             challenge, so the client sends the operator back to step one
-             instead of retrying a dead one. -->
         <div id="login-totp-group" class="d-none">
-          <div class="mb-3"><label class="form-label" for="login-totp">TOTP code</label><input id="login-totp" class="form-control" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"></div>
-          <div class="mb-3"><button class="btn btn-link px-0" id="btn-login-back" type="button">Back</button></div>
+          <label class="form-label" for="login-totp">TOTP code</label>
+          <input id="login-totp" class="form-control" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
+          <button class="btn btn-link px-0 mt-2" id="btn-login-back" type="button">Back to password</button>
         </div>
-        <div class="form-footer"><button type="submit" class="btn btn-primary w-100">Sign in</button></div>
-        <p id="login-status" class="text-secondary mt-3 mb-0" role="status"></p>
-        <p id="login-error" class="text-danger mt-2 mb-0 d-none" role="alert">Sign-in failed. Check your details and try again.</p>
+        <button type="submit" class="btn btn-primary w-100">Continue</button>
+        <p id="login-status" class="text-secondary mb-0" role="status"></p>
+        <p id="login-error" class="text-danger mb-0 d-none" role="alert">Sign-in failed. Check your details and try again.</p>
+        <p class="form-hint">After a valid password, accounts with TOTP enabled are asked for a code.</p>
       </div>
     </form>
-  </div>
-</div>
+  </main>
+</section>
 
-<!-- ------------------------------------------------------------------ -->
-<!-- Application shell                                                    -->
-<!-- ------------------------------------------------------------------ -->
-<div id="app" class="page d-none">
-  <!-- First focusable element in the app shell: eleven sidebar links and the
-       whole header sit ahead of <main> in the tab order on every route, so a
-       keyboard operator would otherwise traverse all of it per navigation
-       (WCAG 2.4.1). It lives inside #app rather than at the top of <body> so
-       it stays hidden -- along with its #page target -- on the setup and
-       sign-in screens, where that target does not exist yet. -->
+<!-- Authenticated application -->
+<div id="app" class="wpfy-app d-none">
   <a href="#page" class="visually-hidden-focusable">Skip to main content</a>
 
-  <!-- <nav>, not <aside>: this is the panel's primary navigation, and the
-       complementary landmark <aside> maps to would leave a screen-reader user
-       with no navigation landmark to jump to. Tabler styles .navbar-vertical
-       by class, so the element name is free. -->
-  <nav class="navbar navbar-vertical navbar-expand-lg" aria-label="Sections">
-    <div class="container-fluid">
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="Toggle navigation">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-      <a class="navbar-brand navbar-brand-autodark" href="/dashboard" data-route="true">wpfy</a>
-      <div class="navbar-nav flex-row d-lg-none">
-        <div class="nav-item">
-          <a href="/sites/new" data-route="true" class="btn btn-primary btn-icon" aria-label="Create site">
-            <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
-          </a>
-        </div>
+  <nav class="wpfy-sidebar" aria-label="Sections">
+    <div class="wpfy-sidebar-inner">
+      <div class="wpfy-sidebar-head">
+        <a class="wpfy-brand" href="/dashboard" data-route="true"><img src="/wpfy-logo-all-white-1x.png" alt="wpfy"><span class="wpfy-panel-badge">PANEL</span></a>
+        <button class="wpfy-rail-toggle" id="btn-rail-toggle" type="button" aria-controls="sidebar-menu" aria-expanded="false" aria-label="Open navigation"><svg class="icon" aria-hidden="true"><use href="#i-menu-2"></use></svg></button>
       </div>
-      <div class="collapse navbar-collapse" id="sidebar-menu">
-        <ul class="navbar-nav pt-lg-3" id="nav-primary" aria-label="Primary"></ul>
+
+      <div class="wpfy-server-card" aria-label="Server summary">
+        <span class="wpfy-server-label">SERVER</span>
+        <strong id="sidebar-server-name">wpfy instance</strong>
+        <span class="wpfy-server-state"><span class="wpfy-server-dot" aria-hidden="true"></span><span id="sidebar-server-state">connected</span></span>
+      </div>
+
+      <div id="sidebar-menu" class="wpfy-sidebar-menu">
+        <ul id="nav-primary" class="wpfy-nav" aria-label="Primary"></ul>
+      </div>
+
+      <div class="wpfy-sidebar-account">
+        <strong id="sidebar-account-name">operator</strong>
+        <span><span id="sidebar-account-role">account</span> · account</span>
       </div>
     </div>
   </nav>
 
-  <header class="navbar navbar-expand-md d-print-none">
-    <div class="container-fluid">
-      <div class="navbar-nav flex-row align-items-center">
-        <a href="/admin/services" data-route="true" class="nav-link px-2 d-none" id="chip-health" title="Service health">
-          <span class="status status-secondary" id="chip-health-status"><span class="status-dot" id="chip-health-dot"></span><span id="chip-health-text">–</span></span>
-        </a>
-        <div class="nav-item dropdown d-none" id="chip-jobs">
-          <a href="#" class="nav-link px-2" data-bs-toggle="dropdown" aria-label="Running operations" aria-expanded="false" title="Running operations">
-            <span class="status status-secondary"><span class="spinner-border spinner-border-sm d-none" id="chip-jobs-spinner" role="status"></span><span id="chip-jobs-text">0 jobs</span></span>
-          </a>
-          <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow jobs-menu" aria-labelledby="chip-jobs">
-            <h6 class="dropdown-header">Operations</h6>
-            <div id="jobs-menu-body"></div>
-          </div>
-        </div>
-        <div class="nav-item dropdown d-none" id="chip-update">
-          <a href="#" class="nav-link px-2" data-bs-toggle="dropdown" aria-label="Update available" aria-expanded="false" title="Update available">
-            <span class="status status-yellow"><span class="status-dot"></span><span>Update available</span></span>
-          </a>
-          <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow update-menu">
-            <h6 class="dropdown-header">Update available</h6>
-            <div class="px-3 pb-2">
-              <p class="mb-2" id="update-summary">A newer wpfy release is ready for review.</p>
-              <label class="form-label mb-1" for="update-command">Check from terminal</label>
-              <div class="input-group input-group-sm">
-                <input class="form-control font-monospace" id="update-command" type="text" readonly value="wpfy update --check" aria-label="Update check command">
-                <button class="btn" id="btn-update-command-copy" type="button">Copy</button>
-              </div>
-              <span class="text-secondary small d-block mt-2" id="update-command-status" role="status"></span>
-            </div>
-          </div>
-        </div>
-        <div class="nav-item dropdown">
-          <a href="#" class="nav-link d-flex lh-1 p-0 px-2" data-bs-toggle="dropdown" aria-label="Open account menu" aria-expanded="false" id="chip-account">
-            <span class="avatar avatar-sm" id="account-avatar">–</span>
-            <span class="d-none d-xl-block ps-2">
-              <span id="account-name">–</span>
-              <small class="d-block mt-1 text-secondary" id="account-role"></small>
-            </span>
-          </a>
-          <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow" id="account-menu">
+  <div class="wpfy-workspace">
+    <header class="wpfy-topbar">
+      <div class="wpfy-topbar-context"><strong id="topbar-context">Dashboard</strong><span id="topbar-breadcrumb">WPFY / operator console</span></div>
+      <div class="wpfy-topbar-actions">
+        <a href="/admin/services" data-route="true" id="chip-health" class="wpfy-topbar-chip wpfy-topbar-chip--health d-none" title="Service health"><span id="chip-health-status" class="wpfy-chip-state"><span id="chip-health-text">–</span></span></a>
+        <div id="chip-site-count" class="wpfy-topbar-chip"><span id="chip-sites"><span id="chip-sites-text">0 sites</span></span></div>
+        <div class="dropdown wpfy-account-menu-wrap">
+          <button type="button" id="chip-account" class="wpfy-account-chip" data-dropdown-toggle aria-expanded="false" aria-label="Open account menu"><span id="account-name" class="visually-hidden">–</span><span id="account-role">account</span></button>
+          <div class="dropdown-menu dropdown-menu-end" id="account-menu">
             <a href="/account/settings" data-route="true" class="dropdown-item">Account settings</a>
             <a href="/account/security" data-route="true" class="dropdown-item">Security</a>
             <div class="dropdown-divider"></div>
-            <div class="px-3 py-2">
-              <div class="form-label">Appearance</div>
-              <div class="btn-group w-100" id="theme-control" role="radiogroup" aria-label="Colour theme">
-                <button type="button" class="btn btn-sm" data-theme="light" role="radio" aria-checked="false" aria-label="Light theme"><svg class="icon" aria-hidden="true"><use href="#i-sun"></use></svg></button>
-                <button type="button" class="btn btn-sm" data-theme="dark" role="radio" aria-checked="false" aria-label="Dark theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"></use></svg></button>
-                <button type="button" class="btn btn-sm" data-theme="auto" role="radio" aria-checked="false" aria-label="System theme">Auto</button>
-              </div>
-            </div>
+            <div class="dropdown-section"><span class="form-label">Appearance</span><div class="btn-group w-100" id="theme-control" role="radiogroup" aria-label="Colour theme"><button type="button" class="btn btn-sm" data-theme="light" role="radio" aria-checked="false">Light</button><button type="button" class="btn btn-sm" data-theme="dark" role="radio" aria-checked="false">Dark</button><button type="button" class="btn btn-sm" data-theme="auto" role="radio" aria-checked="false">System</button></div></div>
             <div class="dropdown-divider"></div>
-            <button class="dropdown-item" id="btn-lock" type="button">
-              <svg class="icon me-2" aria-hidden="true"><use href="#i-logout"></use></svg>Sign out
-            </button>
+            <button class="dropdown-item" id="btn-lock" type="button"><svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>Sign out</button>
+          </div>
+        </div>
+        <a href="/sites/new" data-route="true" class="btn btn-primary btn-sm" id="topbar-new-site"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>New site</a>
+      </div>
+
+      <div class="wpfy-topbar-overlays">
+        <div class="dropdown d-none" id="chip-jobs">
+          <button class="wpfy-overlay-trigger" type="button" data-dropdown-toggle aria-label="Running operations" aria-expanded="false"><span class="spinner-border spinner-border-sm d-none" id="chip-jobs-spinner" role="status"></span><span id="chip-jobs-text">0 jobs</span></button>
+          <div class="dropdown-menu dropdown-menu-end jobs-menu"><div class="dropdown-header">Operations</div><div id="jobs-menu-body"></div></div>
+        </div>
+        <div class="dropdown d-none" id="chip-update">
+          <button class="wpfy-overlay-trigger" type="button" data-dropdown-toggle aria-label="Update available" aria-expanded="false">Update available</button>
+          <div class="dropdown-menu dropdown-menu-end update-menu">
+            <div class="dropdown-header">Update available</div>
+            <div class="dropdown-section"><p id="update-summary">A newer wpfy release is ready for review.</p><label class="form-label" for="update-command">Check from terminal</label><div class="input-group"><input class="form-control font-monospace" id="update-command" type="text" readonly value="wpfy update --check"><button class="btn" id="btn-update-command-copy" type="button">Copy</button></div><span class="text-secondary small" id="update-command-status" role="status"></span></div>
           </div>
         </div>
       </div>
+    </header>
+
+    <div class="wpfy-content-shell">
+      <header class="wpfy-page-header" id="page-header">
+        <div><h1 id="page-title">Dashboard</h1><p id="page-subtitle"></p></div>
+        <div id="page-actions"></div>
+      </header>
+
+      <div class="alert alert-warning d-none" id="degraded-banner" role="alert"><span id="degraded-banner-text">Some services are degraded.</span><a href="/admin/services" data-route="true" class="alert-link">View services</a></div>
+
+      <section class="wpfy-one-time d-none" id="one-time-panel" aria-labelledby="one-time-title">
+        <div><p class="wpfy-eyebrow">ONE-TIME SECRET</p><h2 id="one-time-title">One-time credentials</h2><p class="text-secondary">Shown once. Copy them now — the panel cannot display them again.</p></div>
+        <dl id="one-time-values"></dl>
+        <div class="btn-list"><button class="btn btn-primary" id="btn-one-time-copy" type="button">Copy</button><button class="btn" id="btn-one-time-dismiss" type="button">Dismiss</button><span class="text-secondary" id="one-time-copy-status" role="status"></span></div>
+      </section>
+
+      <main id="page" class="wpfy-page" tabindex="-1"></main>
     </div>
-  </header>
-
-  <div class="page-wrapper">
-    <div class="page-header d-print-none">
-      <div class="container-xl">
-        <ol class="breadcrumb breadcrumb-arrows mb-2" id="page-breadcrumb" aria-label="Breadcrumb"></ol>
-        <div class="row g-2 align-items-center">
-          <div class="col">
-            <h2 class="page-title" id="page-title">Dashboard</h2>
-            <div class="text-secondary mt-1" id="page-subtitle"></div>
-          </div>
-          <div class="col-auto ms-auto d-print-none btn-list" id="page-actions"></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="page-body">
-      <div class="container-xl">
-        <div class="alert alert-warning d-none" id="degraded-banner" role="alert">
-          <span id="degraded-banner-text">Some services are degraded.</span>
-          <a href="/admin/services" data-route="true" class="alert-link ms-2">View services</a>
-        </div>
-
-        <div class="card card-stacked mb-3 d-none" id="one-time-panel">
-          <div class="card-status-top bg-yellow"></div>
-          <div class="card-body">
-            <h3 class="card-title" id="one-time-title">One-time credentials</h3>
-            <p class="text-secondary">Shown once. Copy them now — the panel cannot display them again.</p>
-            <dl class="row mb-0" id="one-time-values"></dl>
-            <div class="btn-list mt-3">
-              <button class="btn btn-primary" id="btn-one-time-copy" type="button">Copy</button>
-              <button class="btn" id="btn-one-time-dismiss" type="button">Dismiss</button>
-              <span class="text-secondary align-self-center" id="one-time-copy-status" role="status"></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- tabindex="-1" so the skip link moves focus here, not just scroll. -->
-        <main id="page" tabindex="-1"></main>
-      </div>
-    </div>
-
-    <footer class="footer footer-transparent d-print-none">
-      <div class="container-xl">
-        <div class="row text-center align-items-center">
-          <div class="col-12 text-secondary">
-            <span class="badge bg-secondary-lt me-2" id="chip-version">–</span>
-            <span id="foot-principal">wpfy panel</span>
-          </div>
-        </div>
-      </div>
-    </footer>
   </div>
 </div>
 
-<div class="toast-container position-fixed bottom-0 end-0 p-3" id="toast-container"></div>
+<div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
+<button class="wpfy-rail-backdrop" id="rail-backdrop" type="button" aria-label="Close navigation" tabindex="-1"></button>
 
-<script src="/tabler.min.js" defer></script>
 <script src="/qrcode.min.js" defer></script>
 <script type="module" src="/panel.js"></script>
 </body>

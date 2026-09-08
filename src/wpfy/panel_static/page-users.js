@@ -1,12 +1,43 @@
-import { registerPage, el, api, confirmAction, withBusy, toast, onPanelEvent, session, emptyRow, scrollIntoViewSafe } from "./panel.js";
+/* Administrator user inventory and role-scoped account management.
+   Pen: `Screen / Admin / Users` (list) and its add state. */
 
-function badge(value, good = true) {
-  return el("span", { class: `badge ${good ? "bg-green-lt text-green" : "bg-yellow-lt text-yellow"}`, text: value });
+import {
+  registerPage, el, api, confirmAction, withBusy, toast, onPanelEvent, session, emptyRow,
+  scrollIntoViewSafe,
+} from "./panel.js";
+
+const COLUMNS = ["User", "Role", "Site scope", "2FA", "Last login", "Action"];
+const LIST_SUBTITLE =
+  "Manage panel access. Site managers are scoped to explicit sites; administrators can manage the instance.";
+const ADD_SUBTITLE = "Create a panel account and define its role and site scope.";
+
+function roleLabel(role) {
+  if (role === "admin") return "Admin";
+  if (role === "site-manager") return "Site manager";
+  return role || "—";
 }
 
-/* 56 characters do not divide 256, so `byte % 56` hands the first 32 letters a
-   higher probability than the rest. The bias is small, but this generates panel
-   admin passwords, and rejection sampling costs one loop. */
+/** The Pen writes the site column as `All sites` / a domain list. An unscoped
+ *  manager is a real misconfiguration, so it is named rather than blanked. */
+function scopeLabel(user) {
+  const assigned = Array.isArray(user.sites) ? user.sites : [];
+  if (assigned.length) return assigned.join(", ");
+  return user.role === "admin" ? "All sites" : "No sites assigned";
+}
+
+function field(label, control, hint = "") {
+  return el("div", {},
+    el("label", { class: "form-label", for: control.id, text: label }),
+    control,
+    hint ? el("div", { class: "form-hint", text: hint }) : null);
+}
+
+function error(message) {
+  return el("div", { class: "alert alert-danger", role: "alert", text: message });
+}
+
+/* Rejection sampling keeps generated administrator passwords uniform over the
+   alphabet while avoiding ambiguous characters. */
 function passwordValue(length = 24) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
   const limit = Math.floor(256 / alphabet.length) * alphabet.length;
@@ -19,78 +50,119 @@ function passwordValue(length = 24) {
   return out.join("");
 }
 
-function field(label, control, hint = "") {
-  const id = control.id;
-  return el("div", { class: "mb-3" },
-    el("label", { class: "form-label", for: id, text: label }), control,
-    hint ? el("div", { class: "form-hint", text: hint }) : null);
-}
-
 function selectedSites(select) {
   return [...select.selectedOptions].map((option) => option.value);
 }
 
+function metric(label, value, meta) {
+  return el("div", { class: "wpfy-metric wpfy-metric--site col-md-4" },
+    el("span", { class: "wpfy-metric-label", text: label }),
+    el("div", { class: "wpfy-metric-value", text: String(value) }),
+    el("span", { class: "wpfy-metric-meta", text: meta }));
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 registerPage("users", async (ctx) => {
+  const metricsMount = el("div", { class: "row g-3" });
   const tableBody = el("tbody", {});
-  const error = el("div", { class: "mt-3" });
-  const editor = el("div", { class: "mt-3" });
-  const card = el("div", { class: "card" },
-    el("div", { class: "card-header" }, el("h3", { class: "card-title", text: "Users" })),
-    el("div", { class: "table-responsive" }, el("table", { class: "table table-vcenter mb-0" },
-      el("thead", {}, el("tr", {},
-        el("th", { scope: "col", text: "User" }), el("th", { scope: "col", text: "Role" }),
-        el("th", { scope: "col", text: "2FA" }), el("th", { scope: "col", text: "Assigned sites" }),
-        el("th", { scope: "col", class: "text-end", text: "Actions" }))), tableBody)),
-    el("div", { class: "card-body border-top" }, editor, error));
-  const add = el("button", { class: "btn btn-primary", type: "button", icon: "plus", text: "Add user" });
+  const tableError = el("div", { "aria-live": "polite" });
+  const formMount = el("div", {});
+  const listMount = el("div", { class: "wpfy-page" },
+    metricsMount,
+    el("div", { class: "wpfy-table-shell" },
+      el("div", { class: "wpfy-table-scroll" },
+        el("table", { class: "wpfy-table" },
+          el("thead", {}, el("tr", {}, COLUMNS.map((label) => el("th", { scope: "col", text: label })))),
+          tableBody))),
+    tableError);
+
+  const addButton = el("button", { class: "btn btn-primary", type: "button", icon: "users", text: "Add user" });
+  ctx.mount.append(listMount, formMount);
+
   let users = [];
   let sites = [];
+  let sitesAvailable = true;
 
-  ctx.header({ icon: "users",
-    title: "Users",
-    subtitle: "Panel access and site assignments",
-    breadcrumb: [["/dashboard", "Dashboard"], [null, "Users"]],
-    actions: [add],
-  });
-  ctx.mount.append(card);
+  function listHeader() {
+    ctx.header({
+      title: "Users",
+      subtitle: LIST_SUBTITLE,
+      breadcrumb: [["/dashboard", "Dashboard"], [null, "Users"]],
+      actions: [addButton],
+    });
+  }
 
-  function showError(message) {
-    error.replaceChildren(el("div", { class: "alert alert-danger mb-0", role: "alert", text: message }));
+  function closeEditor() {
+    formMount.replaceChildren();
+    listMount.classList.remove("d-none");
+    listHeader();
+  }
+
+  function openEditor(user = null) {
+    tableError.replaceChildren();
+    listMount.classList.add("d-none");
+    ctx.header({
+      title: user ? `Edit ${user.username}` : "Add user",
+      subtitle: user ? "Change this account's role, site scope, or password." : ADD_SUBTITLE,
+      breadcrumb: [["/dashboard", "Dashboard"], ["/admin/users", "Users"], [null, user ? "Edit" : "Add user"]],
+      actions: [],
+    });
+    formMount.replaceChildren(userEditor(user));
+    scrollIntoViewSafe(formMount, { block: "nearest" });
   }
 
   function userEditor(user = null) {
     const creating = !user;
-    const username = el("input", { id: "user-username", class: "form-control", autocomplete: "username", value: user?.username || "", disabled: !creating });
-    const password = el("input", { id: "user-password", class: "form-control", type: "text", autocomplete: "new-password", "aria-describedby": "user-password-error" });
-    const generate = el("button", { class: "btn btn-outline-secondary", type: "button", text: "Generate" });
+    const username = el("input", {
+      id: "user-username", class: "form-control", type: "text", autocomplete: "username",
+      value: user?.username || "", disabled: !creating,
+    });
+    const password = el("input", {
+      id: "user-password", class: "form-control", type: "password", autocomplete: "new-password",
+    });
     const role = el("select", { id: "user-role", class: "form-select" },
-      el("option", { value: "admin", selected: user?.role === "admin", text: "Admin" }),
+      el("option", { value: "admin", selected: !user || user.role === "admin", text: "Admin" }),
       el("option", { value: "site-manager", selected: user?.role === "site-manager", text: "Site manager" }));
-    const siteSelect = el("select", { id: "user-sites", class: "form-select", multiple: true, size: Math.min(6, Math.max(2, sites.length)), "aria-label": "Assigned sites" },
-      sites.map((site) => el("option", { value: site.domain, selected: (user?.sites || []).includes(site.domain), text: site.domain })));
-    const sitesField = field("Assigned sites", siteSelect, "Required for a site manager. Hold Command or Control to select more than one.");
-    const submit = el("button", { class: "btn btn-primary", type: "button", text: creating ? "Create user" : "Save changes" });
-    const cancel = el("button", { class: "btn btn-outline-secondary", type: "button", text: "Cancel" });
-    const formError = el("div", { id: "user-password-error", class: "mt-3", "aria-live": "polite" });
+    const siteSelect = el("select", {
+      id: "user-sites", class: "form-select", multiple: true,
+      size: Math.min(5, Math.max(2, sites.length)), "aria-label": "Assigned sites", disabled: !sitesAvailable,
+    }, sites.map((site) => el("option", {
+      value: site.domain, selected: (user?.sites || []).includes(site.domain), text: site.domain,
+    })));
+    const sitesField = field("Site scope", siteSelect, sitesAvailable
+      ? "Required for a site manager. Select one or more sites."
+      : "The site list is unavailable. Retry before editing a site manager's scope.");
+    const generate = el("button", { class: "btn", type: "button", text: "Generate password" });
+    const submit = el("button", {
+      class: "btn btn-primary", type: "button", text: creating ? "Create user" : "Save changes",
+    });
+    const cancel = el("button", { class: "btn", type: "button", text: "Cancel" });
+    const formError = el("div", { "aria-live": "polite" });
 
     function syncRole() {
       sitesField.classList.toggle("d-none", role.value === "admin");
     }
     syncRole();
     role.addEventListener("change", syncRole);
-    generate.addEventListener("click", () => { password.value = passwordValue(); password.focus(); });
-    cancel.addEventListener("click", () => { editor.replaceChildren(); error.replaceChildren(); });
+    generate.addEventListener("click", () => {
+      // The generated value is shown so the operator can hand it over.
+      password.type = "text";
+      password.value = passwordValue();
+      password.focus();
+    });
+    cancel.addEventListener("click", closeEditor);
     submit.addEventListener("click", async () => {
       const value = password.value;
-      if (creating && value.length < 12) {
-        formError.replaceChildren(el("div", { class: "text-danger", role: "alert", text: "Passwords must be at least 12 characters." }));
-        password.setAttribute("aria-describedby", "user-password-error");
+      if ((creating || value) && value.length < 12) {
+        formError.replaceChildren(error("Passwords must be at least 12 characters."));
         password.focus();
         return;
       }
-      if (!creating && value && value.length < 12) {
-        formError.replaceChildren(el("div", { class: "text-danger", role: "alert", text: "Passwords must be at least 12 characters." }));
-        password.focus();
+      if (role.value === "site-manager" && !sitesAvailable) {
+        formError.replaceChildren(error("The site list is unavailable. Retry before saving a site manager."));
         return;
       }
       const body = { role: role.value };
@@ -98,7 +170,7 @@ registerPage("users", async (ctx) => {
       if (value) body.password = value;
       if (creating) body.username = username.value.trim();
       if (creating && !body.username) {
-        formError.replaceChildren(el("div", { class: "text-danger", role: "alert", text: "A username is required." }));
+        formError.replaceChildren(error("A username is required."));
         username.focus();
         return;
       }
@@ -109,33 +181,25 @@ registerPage("users", async (ctx) => {
           });
           if (ctx.signal.aborted) return;
           toast(creating ? "User created." : "User updated.");
-          editor.replaceChildren();
+          closeEditor();
           await refresh();
-          if (ctx.signal.aborted) return;
         });
       } catch (failed) {
-        if (ctx.signal.aborted) return;
-        formError.replaceChildren(el("div", { class: "text-danger", role: "alert", text: failed.message }));
+        if (!ctx.signal.aborted) formError.replaceChildren(error(failed.message));
       }
     });
 
-    return el("div", { class: "card card-sm" },
-      el("div", { class: "card-body" },
-        el("h4", { class: "card-title", text: creating ? "Add user" : `Edit ${user.username}` }),
-        field("Username", username),
-        field("Password", el("div", { class: "input-group" }, password, generate), creating ? "Minimum 12 characters. Generate reveals the password so you can hand it over." : "Leave blank to keep the current password."),
-        field("Role", role), sitesField,
-        el("div", { class: "btn-list" }, submit, cancel), formError));
-  }
-
-  function row(user) {
-    const edit = el("button", { class: "btn btn-sm btn-outline-primary", type: "button", text: "Edit" });
-    const resetTotp = user.totp_enabled ? el("button", { class: "btn btn-sm btn-outline-warning", type: "button", text: "Reset 2FA" }) : null;
-    const remove = user.username === session.principal?.username ? null : el("button", { class: "btn btn-sm btn-outline-danger", type: "button", icon: "trash", text: "Delete" });
-    edit.addEventListener("click", () => { error.replaceChildren(); editor.replaceChildren(userEditor(user)); scrollIntoViewSafe(editor, { block: "nearest" }); });
+    // The Pen's table carries a single `Edit` action, so the account-scoped
+    // destructive operations live in the editor they open.
+    const resetTotp = user?.totp_enabled
+      ? el("button", { class: "btn", type: "button", text: "Reset 2FA" }) : null;
+    const remove = user && user.username !== session.principal?.username
+      ? el("button", { class: "btn btn-outline-danger", type: "button", text: "Delete user" }) : null;
     resetTotp?.addEventListener("click", async () => {
       const confirmed = await confirmAction({
-        title: `Reset 2FA for ${user.username}?`, message: "This disables their current second factor. They must enrol again at next login.", confirmLabel: "Reset 2FA",
+        title: `Reset 2FA for ${user.username}?`,
+        message: "This disables the current second factor. The user must enrol again.",
+        confirmLabel: "Reset 2FA",
       });
       if (ctx.signal.aborted || !confirmed) return;
       try {
@@ -143,16 +207,19 @@ registerPage("users", async (ctx) => {
           await api(`/api/users/${encodeURIComponent(user.username)}/totp`, { method: "DELETE", signal: ctx.signal });
           if (ctx.signal.aborted) return;
           toast("2FA reset.");
+          closeEditor();
           await refresh();
-          if (ctx.signal.aborted) return;
         });
       } catch (failed) {
-        if (!ctx.signal.aborted) showError(failed.message);
+        if (!ctx.signal.aborted) formError.replaceChildren(error(failed.message));
       }
     });
     remove?.addEventListener("click", async () => {
       const typed = await confirmAction({
-        title: `Delete ${user.username}?`, message: "This permanently removes their panel access.", confirmLabel: "Delete user", keyword: user.username,
+        title: `Delete ${user.username}?`,
+        message: "This permanently removes their panel access.",
+        confirmLabel: "Delete user",
+        keyword: user.username,
       });
       if (ctx.signal.aborted || typed !== user.username) return;
       try {
@@ -160,49 +227,92 @@ registerPage("users", async (ctx) => {
           await api(`/api/users/${encodeURIComponent(user.username)}`, { method: "DELETE", signal: ctx.signal });
           if (ctx.signal.aborted) return;
           toast("User deleted.");
+          closeEditor();
           await refresh();
-          if (ctx.signal.aborted) return;
         });
       } catch (failed) {
-        if (!ctx.signal.aborted) showError(failed.message);
+        if (!ctx.signal.aborted) formError.replaceChildren(error(failed.message));
       }
     });
+
+    return el("section", { class: "wpfy-section" },
+      el("div", { class: "wpfy-section-head" },
+        el("div", { class: "wpfy-section-copy" },
+          el("h2", { class: "wpfy-section-title", text: creating ? "Create panel user" : `Edit ${user.username}` }),
+          el("p", {
+            class: "wpfy-section-desc",
+            text: "Administrators can manage the instance. Site managers must be scoped to explicit sites.",
+          }))),
+      el("div", { class: "wpfy-section-body" },
+        field("Username", username),
+        el("div", { class: "row g-3" },
+          el("div", { class: "col-md-6" }, field("Role", role)),
+          el("div", { class: "col-md-6" }, sitesField)),
+        field("Temporary password", password, creating
+          ? "Minimum 12 characters. Generate password reveals the value for handover."
+          : "Leave blank to keep the current password."),
+        el("div", { class: "alert alert-info", role: "status" },
+          el("span", {
+            text: creating
+              ? "Site managers cannot access unassigned sites. The new user is prompted to enroll two-factor authentication after first sign-in."
+              : "Site managers cannot access unassigned sites. Two-factor enrolment stays with the account holder.",
+          })),
+        formError,
+        el("div", { class: "btn-list justify-content-end" }, resetTotp, remove, cancel, generate, submit)));
+  }
+
+  function row(user) {
+    const edit = el("button", { class: "btn btn-link", type: "button", text: "Edit" });
+    edit.addEventListener("click", () => openEditor(user));
     return el("tr", {},
-      el("td", {}, el("div", { class: "fw-medium", text: user.username }),
-        user.first_name || user.last_name ? el("div", { class: "text-secondary small", text: [user.first_name, user.last_name].filter(Boolean).join(" ") }) : null,
-        user.username === session.principal?.username ? el("span", { class: "badge bg-blue-lt text-blue mt-1", text: "you" }) : null),
-      el("td", {}, badge(user.role || "unknown")),
-      el("td", {}, user.totp_enabled ? badge("Enabled") : badge("Not enrolled", false)),
-      // "All sites" is true for an admin and false for a site-manager with an
-      // empty list, who can reach none. Printing the same words for both states
-      // the exact opposite of the truth for the account that is restricted.
-      el("td", { class: "text-break" }, (user.sites || []).length
-        ? el("span", { text: user.sites.join(", ") })
-        : user.role === "admin"
-          ? el("span", { class: "text-secondary", text: "All sites" })
-          : el("span", { class: "text-danger", text: "No sites assigned" })),
-      el("td", { class: "text-end" }, el("div", { class: "btn-list justify-content-end" }, edit, resetTotp, remove)));
+      el("td", { text: user.username || "—" }),
+      el("td", { text: roleLabel(user.role) }),
+      el("td", { class: "text-break", text: scopeLabel(user) }),
+      el("td", { text: user.totp_enabled ? "enabled" : "off" }),
+      // The users API reports no last-login timestamp; the Pen's column keeps
+      // its place rather than showing a value the server never sent.
+      el("td", { text: "—" }),
+      el("td", { class: "wpfy-cell-action" }, edit));
   }
 
   function render() {
-    tableBody.replaceChildren(...(users.length ? users.map(row) : [emptyRow(5, "users", "No users found.")]));
+    const admins = users.filter((user) => user.role === "admin").length;
+    const scoped = users.filter((user) => user.role === "site-manager");
+    const enrolled = users.filter((user) => Boolean(user.totp_enabled));
+    const domains = [...new Set(scoped.flatMap((user) => user.sites || []))];
+    metricsMount.replaceChildren(
+      metric("USERS", users.length, `${plural(admins, "admin")} · ${plural(scoped.length, "manager")}`),
+      metric("TOTP", enrolled.length, enrolled.length
+        ? `${enrolled.map((user) => user.username).join(", ")} enrolled` : "none enrolled"),
+      metric("SCOPED", scoped.length, domains.length ? domains.join(", ") : "no assigned sites"));
+    tableBody.replaceChildren(...(users.length ? users.map(row) : [emptyRow(COLUMNS.length, "", "No users found.")]));
   }
 
   async function refresh() {
-    try {
-      const [usersPayload, sitesPayload] = await Promise.all([api("/api/users", { signal: ctx.signal }), api("/api/sites", { signal: ctx.signal })]);
-      if (ctx.signal.aborted) return;
-      users = Array.isArray(usersPayload.users) ? usersPayload.users : [];
-      sites = Array.isArray(sitesPayload.sites) ? sitesPayload.sites : [];
-      render();
-    } catch (failed) {
-      if (ctx.signal.aborted) return;
-      tableBody.replaceChildren(el("tr", {}, el("td", { colspan: 5, class: "text-danger", text: `Unable to load users: ${failed.message}` })));
+    const [usersResult, sitesResult] = await Promise.allSettled([
+      api("/api/users", { signal: ctx.signal }),
+      api("/api/sites", { signal: ctx.signal }),
+    ]);
+    if (ctx.signal.aborted) return;
+    if (usersResult.status === "rejected") {
+      tableBody.replaceChildren(el("tr", {}, el("td", {
+        colspan: COLUMNS.length, class: "text-danger", text: `Unable to load users: ${usersResult.reason.message}`,
+      })));
+      metricsMount.replaceChildren();
+      return;
     }
+    users = Array.isArray(usersResult.value.users) ? usersResult.value.users : [];
+    sitesAvailable = sitesResult.status === "fulfilled" && Array.isArray(sitesResult.value.sites);
+    sites = sitesAvailable ? sitesResult.value.sites : [];
+    render();
   }
 
-  add.addEventListener("click", () => { error.replaceChildren(); editor.replaceChildren(userEditor()); scrollIntoViewSafe(editor, { block: "nearest" }); });
+  addButton.addEventListener("click", () => openEditor());
+  listHeader();
   await refresh();
   if (ctx.signal.aborted) return;
-  ctx.onLeave(onPanelEvent((event) => { if (!ctx.signal.aborted && String(event.action || "").startsWith("user.")) refresh(); }));
+  ctx.onLeave(onPanelEvent((event) => {
+    // A refresh under an open editor would rebuild the row set beneath it.
+    if (!ctx.signal.aborted && !formMount.firstChild && String(event.action || "").startsWith("user.")) refresh();
+  }));
 });

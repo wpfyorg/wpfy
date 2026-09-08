@@ -1,15 +1,27 @@
-/* Account settings: the signed-in operator's own profile and this browser's
- * appearance preference.
+/* Account settings: identity and presentation defaults for the signed-in user.
  *
- * Deliberately small. The profile fields mirror what first-run setup collects
- * minus the credentials — username and password changes live on the Security
- * page, because changing who you are and proving who you are are different
- * acts. Appearance is browser-local by design: this panel serves one host's
- * operators through one account at a time in front of the screen, and a theme
- * is a property of the eyeball, not of the server.
+ * Profile data and presentation preferences are separate server resources. The
+ * page keeps one Save action for the Pen layout, but sends each resource to its
+ * own endpoint and only applies the browser theme after the preference write
+ * succeeds.
  */
 
-import { registerPage, el, api, toast, withBusy } from "./panel.js";
+import { registerPage, el, api, toast, withBusy, setThemePreference } from "./panel.js";
+
+const THEME_OPTIONS = [
+  ["system", "System"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+const DENSITY_OPTIONS = [
+  ["comfortable", "Comfortable"],
+  ["compact", "Compact"],
+];
+const LANDING_OPTIONS = [
+  ["dashboard", "Dashboard"],
+  ["sites", "Sites"],
+  ["events", "Events"],
+];
 
 function card(title, subtitle, ...body) {
   return el("div", { class: "card mb-3" },
@@ -19,115 +31,174 @@ function card(title, subtitle, ...body) {
     el("div", { class: "card-body" }, body));
 }
 
-function field(labelText, control, hint = "") {
+function field(label, control, hint = "") {
   return el("div", { class: "mb-3" },
-    el("label", { class: "form-label", for: control.id, text: labelText }), control,
+    el("label", { class: "form-label", for: control.id, text: label }),
+    control,
     hint ? el("div", { class: "form-hint", text: hint }) : null);
 }
 
-function danger(message) {
-  return el("div", { class: "text-danger", role: "alert", text: message });
+function error(message) {
+  return el("div", { class: "alert alert-danger mb-0", role: "alert", text: message });
+}
+
+function optionList(options, current, emptyLabel = "Select an option") {
+  return [
+    !current ? el("option", { value: "", selected: true, text: emptyLabel }) : null,
+    ...options.map(([value, label]) => el("option", { value, selected: value === current, text: label })),
+  ];
 }
 
 registerPage("account", async (ctx) => {
-  ctx.header({ icon: "users",
+  ctx.header({
+    icon: "users",
     title: "Account settings",
-    subtitle: "Your profile and this browser's appearance",
+    subtitle: "Profile and operator preferences for the signed-in account. Security credentials live on the Security page.",
     breadcrumb: [["/dashboard", "Dashboard"], [null, "Account settings"]],
   });
 
-  const profileMount = el("div", {});
-  const appearanceMount = el("div", {});
-  ctx.mount.append(profileMount, appearanceMount);
+  const profileMount = el("div", { class: "col-md-6" });
+  const preferencesMount = el("div", { class: "col-md-6" });
+  const columns = el("div", { class: "row g-3" }, profileMount, preferencesMount);
+  ctx.mount.append(columns);
 
-  /* ---- profile ---- */
-
-  function renderProfile(me) {
+  function renderAccount(profile, preferences) {
+    let savedProfile = { ...profile };
+    let savedPreferences = { ...preferences };
     const firstName = el("input", {
       id: "acct-first-name", class: "form-control", type: "text",
-      autocomplete: "given-name", value: me.first_name || "",
+      autocomplete: "given-name", value: profile.first_name || "",
     });
     const lastName = el("input", {
       id: "acct-last-name", class: "form-control", type: "text",
-      autocomplete: "family-name", value: me.last_name || "",
+      autocomplete: "family-name", value: profile.last_name || "",
     });
     const email = el("input", {
       id: "acct-email", class: "form-control", type: "email",
-      autocomplete: "email", value: me.email || "",
+      autocomplete: "email", value: profile.email || "",
     });
+    const username = el("input", {
+      id: "acct-username", class: "form-control", type: "text",
+      autocomplete: "username", value: profile.username || "", readonly: true, disabled: true,
+    });
+    const timezone = el("input", {
+      id: "acct-timezone", class: "form-control", type: "text",
+      autocomplete: "off", value: preferences.timezone || "", placeholder: "IANA timezone",
+    });
+    const density = el("select", { id: "acct-density", class: "form-select" },
+      optionList(DENSITY_OPTIONS, preferences.event_density));
+    const landing = el("select", { id: "acct-landing", class: "form-select" },
+      optionList(LANDING_OPTIONS, preferences.default_landing));
+    const theme = el("select", { id: "acct-theme", class: "form-select" },
+      optionList(THEME_OPTIONS, preferences.theme));
     const feedback = el("div", { class: "mt-3", "aria-live": "polite" });
-    const save = el("button", { class: "btn btn-primary", type: "button", text: "Save profile" });
+    const save = el("button", { class: "btn btn-primary", type: "button", icon: "device-floppy", text: "Save changes" });
+    const reset = el("button", { class: "btn btn-outline-secondary", type: "button", text: "Reset" });
+
+    reset.addEventListener("click", () => {
+      firstName.value = savedProfile.first_name || "";
+      lastName.value = savedProfile.last_name || "";
+      email.value = savedProfile.email || "";
+      timezone.value = savedPreferences.timezone || "";
+      density.value = savedPreferences.event_density || "";
+      landing.value = savedPreferences.default_landing || "";
+      theme.value = savedPreferences.theme || "";
+      feedback.replaceChildren();
+    });
 
     save.addEventListener("click", async () => {
       feedback.replaceChildren();
-      const body = {
+      const profileBody = {
         first_name: firstName.value.trim(),
         last_name: lastName.value.trim(),
         email: email.value.trim(),
       };
-      if (!body.email) {
-        feedback.replaceChildren(danger("An email address is required."));
+      const preferenceBody = {
+        theme: theme.value,
+        timezone: timezone.value.trim(),
+        event_density: density.value,
+        default_landing: landing.value,
+      };
+      if (!profileBody.email) {
+        feedback.replaceChildren(error("An email address is required."));
         email.focus();
         return;
       }
+      if (!preferenceBody.theme || !preferenceBody.timezone || !preferenceBody.event_density || !preferenceBody.default_landing) {
+        feedback.replaceChildren(error("Complete all preference fields before saving."));
+        return;
+      }
+      let profileSaved = false;
       try {
         await withBusy(save, async () => {
-          // Echo the stored record back into the fields: the server may
-          // normalise what was typed, and the form should show what was
-          // saved rather than what was sent.
-          const payload = await api("/api/auth/profile", { method: "PUT", body, signal: ctx.signal });
+          const profileResponse = await api("/api/auth/profile", {
+            method: "PUT", body: profileBody, signal: ctx.signal,
+          });
           if (ctx.signal.aborted) return;
-          const user = payload.user || {};
-          firstName.value = user.first_name ?? body.first_name;
-          lastName.value = user.last_name ?? body.last_name;
-          email.value = user.email ?? body.email;
-          toast("Profile saved.");
+          profileSaved = true;
+          const responseProfile = profileResponse.user || {};
+          savedProfile = { ...savedProfile, ...responseProfile };
+          const savedPreferencesResponse = await api("/api/auth/preferences", {
+            method: "PUT", body: preferenceBody, signal: ctx.signal,
+          });
+          if (ctx.signal.aborted) return;
+          savedPreferences = { ...savedPreferences, ...savedPreferencesResponse };
+          firstName.value = savedProfile.first_name ?? profileBody.first_name;
+          lastName.value = savedProfile.last_name ?? profileBody.last_name;
+          email.value = savedProfile.email ?? profileBody.email;
+          timezone.value = savedPreferences.timezone ?? preferenceBody.timezone;
+          density.value = savedPreferences.event_density ?? preferenceBody.event_density;
+          landing.value = savedPreferences.default_landing ?? preferenceBody.default_landing;
+          theme.value = savedPreferences.theme ?? preferenceBody.theme;
+          setThemePreference(theme.value);
+          toast("Account settings saved.");
         });
       } catch (failed) {
-        if (!ctx.signal.aborted) feedback.replaceChildren(danger(failed.message));
+        if (!ctx.signal.aborted) feedback.replaceChildren(error(profileSaved
+          ? `Profile saved. Preferences were not saved: ${failed.message}` : failed.message));
       }
     });
 
-    profileMount.replaceChildren(card("Profile", "The name and address recorded for your account",
+    profileMount.replaceChildren(card(
+      "Profile",
+      "Signed-in administrator identity",
+      field("Username", username, "Usernames are managed by an administrator."),
+      el("div", { class: "form-label", text: "Display name" }),
       el("div", { class: "row g-2" },
-        el("div", { class: "col-md-4" }, field("First name", firstName)),
-        el("div", { class: "col-md-4" }, field("Last name", lastName)),
-        el("div", { class: "col-md-4" }, field("Email", email))),
-      el("div", { class: "btn-list" }, save),
-      feedback));
+        el("div", { class: "col-md-6" }, field("First name", firstName)),
+        el("div", { class: "col-md-6" }, field("Last name", lastName))),
+      field("Email", email),
+    ));
+
+    preferencesMount.replaceChildren(card(
+      "Preferences",
+      "Presentation defaults for this account",
+      field("Timezone", timezone, "Use an IANA timezone name."),
+      field("Event density", density),
+      field("Default landing", landing),
+      field("Theme", theme, "System follows the device appearance setting."),
+      el("div", { class: "wpfy-state-actions mt-3" }, reset, save),
+      feedback,
+    ));
   }
 
-  try {
-    const me = await api("/api/auth/me", { signal: ctx.signal });
-    if (!ctx.signal.aborted) renderProfile(me);
-  } catch (error) {
-    if (!ctx.signal.aborted) {
-      profileMount.replaceChildren(card("Profile", "",
-        el("div", { class: "alert alert-danger mb-0", role: "alert", text: `Unable to load your profile: ${error.message}` })));
-    }
+  const [profileResult, preferencesResult] = await Promise.allSettled([
+    api("/api/auth/me", { signal: ctx.signal }),
+    api("/api/auth/preferences", { signal: ctx.signal }),
+  ]);
+  if (ctx.signal.aborted) return;
+
+  if (profileResult.status === "rejected") {
+    profileMount.replaceChildren(card("Profile", "Signed-in administrator identity",
+      error(`Unable to load your profile: ${profileResult.reason.message}`)));
   }
-
-  /* ---- appearance ---- */
-
-  // The shell owns theming: #theme-control's buttons persist the choice under
-  // "wpfy-panel-theme" and flip data-theme/data-bs-theme on <html>. Clicking
-  // the matching button reuses that wiring instead of duplicating it, and
-  // keeps the header menu's radio group in step with this select. The button
-  // is part of the static shell, so it exists wherever this page renders; the
-  // localStorage write is only a fallback that defers to the next boot.
-  const stored = localStorage.getItem("wpfy-panel-theme") || "auto";
-  const theme = el("select", { id: "acct-theme", class: "form-select" },
-    el("option", { value: "auto", selected: stored === "auto", text: "System" }),
-    el("option", { value: "light", selected: stored === "light", text: "Light" }),
-    el("option", { value: "dark", selected: stored === "dark", text: "Dark" }));
-  theme.addEventListener("change", () => {
-    const button = document.querySelector(`#theme-control button[data-theme="${theme.value}"]`);
-    if (button) button.click();
-    else localStorage.setItem("wpfy-panel-theme", theme.value);
-  });
-
-  appearanceMount.replaceChildren(card("Appearance", "Saved in this browser only — it is not an account setting",
-    el("div", { class: "row" },
-      el("div", { class: "col-md-4" },
-        field("Theme", theme, "System follows your device's light or dark setting.")))));
+  if (preferencesResult.status === "rejected") {
+    preferencesMount.replaceChildren(card("Preferences", "Presentation defaults for this account",
+      error(`Unable to load your preferences: ${preferencesResult.reason.message}`)));
+  }
+  if (profileResult.status === "fulfilled" && preferencesResult.status === "fulfilled") {
+    const preferences = preferencesResult.value || {};
+    setThemePreference(preferences.theme || "system");
+    renderAccount(profileResult.value || {}, preferences);
+  }
 });

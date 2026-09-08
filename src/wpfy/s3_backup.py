@@ -102,7 +102,7 @@ class S3Uploader:
         self._opener = opener or _safe_urlopen
 
     def upload_archive(self, config: S3Config, archive_path: Path, domain: str) -> str:
-        """Upload archive."""
+        """Upload an archive and verify the remote object before reporting success."""
         key = s3_object_key(config.prefix, domain, archive_path.name)
         with archive_path.open("rb") as payload:
             payload_hash = _stream_digest(payload, "sha256")
@@ -115,8 +115,11 @@ class S3Uploader:
                 payload_hash,
                 data=payload,
                 content_length=content_length,
+                extra_headers={"x-amz-meta-wpfy-sha256": payload_hash},
             )
-            return self._upload(config, key, request)
+            uploaded = self._upload(config, key, request)
+        self._verify_archive(config, key, content_length=content_length, payload_hash=payload_hash)
+        return uploaded
 
     def upload_bytes(self, config: S3Config, key: str, payload: bytes) -> str:
         """Upload bytes."""
@@ -132,6 +135,26 @@ class S3Uploader:
         if status >= 400:
             raise OSError(f"status {status}")
         return f"s3://{config.bucket}/{key}"
+
+    def _verify_archive(self, config: S3Config, key: str, *, content_length: int, payload_hash: str) -> None:
+        """Verify a just-uploaded archive using size and WPFY's SHA-256 metadata."""
+        request = signed_request(config, "HEAD", key)
+        try:
+            with self._opener(request, timeout=60) as response:
+                status = getattr(response, "status", 200)
+                headers = getattr(response, "headers", {})
+        except URLError as exc:
+            raise OSError(str(exc.reason)) from exc
+        if status >= 400:
+            raise OSError(f"remote verification status {status}")
+        remote_length = headers.get("Content-Length")
+        remote_hash = headers.get("x-amz-meta-wpfy-sha256")
+        try:
+            length_matches = int(remote_length) == content_length
+        except (TypeError, ValueError):
+            length_matches = False
+        if not length_matches or remote_hash != payload_hash:
+            raise OSError("remote archive verification failed")
 
     def list_keys(self, config: S3Config, prefix: str) -> list[str]:
         """List keys."""
@@ -352,6 +375,7 @@ def _signed_request(
     data: bytes | BinaryIO | None = None,
     content_length: int | None = None,
     query: str = "",
+    extra_headers: dict[str, str] | None = None,
 ) -> Request:
     parsed = urlparse(_normalized_endpoint(config.endpoint, allow_insecure=config.allow_insecure))
     now = datetime.now(timezone.utc)
@@ -370,6 +394,8 @@ def _signed_request(
     }
     if content_length is not None:
         headers["Content-Length"] = str(content_length)
+    if extra_headers:
+        headers.update(extra_headers)
     signed_headers = ";".join(name.lower() for name in sorted(headers))
     canonical_headers = "\n".join(f"{name.lower()}:{headers[name]}" for name in sorted(headers)) + "\n"
     canonical_request = "\n".join([

@@ -1,4 +1,4 @@
-import { el, api, withBusy, pollJob, stepText, registerPage, recentOverview } from "./panel.js";
+import { el, icon, api, withBusy, pollJob, stepText, registerPage } from "./panel.js";
 
 const STORAGE_KEY = "wpfy.site-create";
 const WORDPRESS_FLAVORS = new Set(["wp", "wpfc", "wpredis", "wpsc", "wprocket", "wpce", "wpsubdir", "wpsubdomain"]);
@@ -148,7 +148,7 @@ function credentialsBlock(domain, oneTime, fallback, scheme = "https") {
   const sections = [
     ["Site", [
       ["URL", url, url],
-      ["SFTP host", credentialValue(oneTime.sftp_host || recentOverview()?.public_ip)],
+      ["SFTP host", credentialValue(oneTime.sftp_host)],
       ["SFTP port", credentialValue(oneTime.sftp_port)],
       ["Site user", credentialValue(oneTime.sftp_user)],
       ["Password", credentialValue(oneTime.sftp_password)],
@@ -181,15 +181,18 @@ function credentialsBlock(domain, oneTime, fallback, scheme = "https") {
     window.setTimeout(() => { copyAll.textContent = "Copy all"; }, 2000);
   });
   return el("div", { class: "mt-3" },
+    el("div", { class: "small fw-bold text-danger mb-1", text: "SAVE THESE NOW" }),
+    el("div", { class: "d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2" },
+      el("h3", { class: "card-title mb-0", text: "One-time credentials" }), copyAll),
     el("div", { class: "alert alert-warning d-flex justify-content-between align-items-center gap-3", role: "alert" },
-      el("span", { text: "These credentials are shown once. Copy them before continuing." }), copyAll),
+      el("span", { text: "These values are shown once. Copy them before leaving this page." })),
     sections.map(([title, rows]) => el("section", { class: "mb-3" },
       el("h4", { class: "mb-2", text: title }),
       el("div", { class: "list-group" }, rows.map(([label, value, href]) => credentialRow(label, value, href))))));
 }
 
-function inputField(label, input, errorNode = null) {
-  return el("div", { class: "col-md-6" }, el("label", { class: "form-label", for: input.id, text: label }), input, errorNode);
+function inputField(label, input, errorNode = null, span = "col-md-6") {
+  return el("div", { class: span }, el("label", { class: "form-label", for: input.id, text: label }), input, errorNode);
 }
 
 function selectOptions(values, selected) {
@@ -200,28 +203,21 @@ function summaryValue(value, fallback = "Server default") {
   return value || fallback;
 }
 
-/* Runtime payloads carry `ok`, `exit_code`, `ran` and `skipped` alongside the
-   message. Printing the lot buries the one line an operator reads in four
-   internals, so only the message and a failure marker surface. */
-function resultDetails(label, value) {
-  if (!value || typeof value !== "object" || !value.message) return null;
-  return el("div", { class: "mb-2" },
-    el("strong", { text: `${label}: ` }),
-    el("span", { class: value.ok === false ? "text-danger" : "", text: value.message }));
-}
-
 registerPage("site-create", (ctx) => {
   ctx.header({ icon: "plus",
     title: "Create site",
-    subtitle: "Configure a new isolated site",
+    subtitle: "Configure a new isolated site. WordPress-specific options follow after the runtime basics.",
     breadcrumb: [["/dashboard", "Dashboard"], ["/sites", "Sites"], [null, "Create site"]],
   });
 
   let state = restoredState();
   let step = 1;
   let errors = {};
-  const card = el("div", { class: "card" });
-  ctx.mount.append(card);
+  /* The Pen puts the step pills above the card, not inside it, so the two are
+     separate mounts and only the card is replaced between stages. */
+  const steps = el("div", { class: "wpfy-state-tabs", role: "list", "aria-live": "polite" });
+  const card = el("section", { class: "wpfy-state-card" });
+  ctx.mount.append(steps, card);
 
   function update(key, value) {
     state[key] = value;
@@ -253,16 +249,25 @@ registerPage("site-create", (ctx) => {
     node.textContent = message;
   }
 
-  function stepIndicator() {
-    return el("div", { class: "steps steps-counter mb-4", role: "list", "aria-live": "polite", "aria-label": `Site creation step ${step} of 3` },
-      ["Site", "Options", "Review"].map((label, index) => el("div", {
-        class: `step-item${index + 1 === step ? " active" : ""}${index + 1 < step ? " done" : ""}`,
+  /* `completed` puts the flow past step 3, so every pill reads as done. */
+  function stepIndicator(completed = false) {
+    const current = completed ? 4 : step;
+    steps.setAttribute("aria-label", `Site creation step ${completed ? 3 : step} of 3`);
+    steps.replaceChildren(...["Site", "WordPress", "Review"].map((label, index) => {
+      const position = index + 1;
+      const done = position < current;
+      const active = position === current;
+      return el("div", {
+        class: `wpfy-state-tab wpfy-state-tab--inert wpfy-step-tab${active ? " active" : ""}${done ? " done" : ""}`,
         role: "listitem",
-      }, el("div", { class: "step-item-title", text: label }))));
+      },
+      el("span", { class: "wpfy-step-tab-index", text: done ? "✓" : String(position) }),
+      el("span", { text: label }));
+    }));
   }
 
   function footer(...children) {
-    return el("div", { class: "card-footer d-flex justify-content-between gap-2" }, children);
+    return el("div", { class: "wpfy-state-actions" }, children);
   }
 
   function renderSite() {
@@ -280,21 +285,34 @@ registerPage("site-create", (ctx) => {
     });
     flavor.addEventListener("change", () => update("flavor", flavor.value));
     php.addEventListener("change", () => update("php_version", php.value));
-    const next = el("button", { class: "btn btn-primary", type: "button", text: "Next" });
+    const next = el("button", { class: "btn btn-primary", type: "button", text: "Continue" });
     next.addEventListener("click", () => {
       if (!validate(1)) return render();
       step = 2;
       render();
     });
+    /* Read-only echo of the choices made on step 2 — the Pen tints the ones
+       that are on. They are set on the Options step, not here. */
+    const options = [
+      ["Let's Encrypt", state.letsencrypt === "off" ? "Off" : state.letsencrypt, state.letsencrypt !== "off"],
+      ["Object cache", state.object_cache === "redis" ? "Redis" : "None", state.object_cache === "redis"],
+      ["SFTP", state.enable_sftp ? "On" : "Off", state.enable_sftp],
+    ].map(([label, value, on]) => el("div", { class: `wpfy-option${on ? " is-on" : ""}` },
+      el("b", { text: label }), el("span", { text: value })));
+    stepIndicator();
     card.replaceChildren(
-      el("div", { class: "card-body" }, stepIndicator(),
-        el("h3", { class: "card-title", text: "Site" }),
-        el("p", { class: "text-secondary", text: "Choose the domain and runtime for this site." }),
-        el("div", { class: "row g-3" },
-          inputField("Domain", domain, domainMessage),
-          inputField("Stack", flavor),
-          inputField("PHP version", php))),
-      footer(el("span"), next));
+      el("div", { class: "wpfy-state-card-head" },
+        el("h2", { class: "wpfy-state-card-title", text: "Site basics" }),
+        el("p", { class: "wpfy-state-card-subtitle", text: "Choose the address and runtime for this site." })),
+      el("div", { class: "row" },
+        inputField("Domain", domain, domainMessage, "col-md-4"),
+        inputField("Stack", flavor, null, "col-md-4"),
+        inputField("PHP version", php, null, "col-md-4")),
+      el("div", { class: "wpfy-group-label", text: "Runtime options" }),
+      el("div", { class: "wpfy-option-grid" }, options),
+      footer(
+        el("a", { class: "btn", href: "/sites", dataset: { route: "true" }, icon: "x", text: "Cancel" }),
+        next));
   }
 
   function renderOptions() {
@@ -307,7 +325,7 @@ registerPage("site-create", (ctx) => {
     const fields = [
       inputField("SSL", ssl),
       el("div", { class: "col-md-6 d-flex align-items-end" }, el("label", { class: "form-check" }, sftp,
-        el("span", { class: "form-check-label", text: "Enable SFTP access" }))),
+        el("span", { class: "form-check-label", text: "SFTP access" }))),
     ];
     if (state.letsencrypt === "wildcard") {
       const dns = el("select", { id: "site-create-dns-provider", class: "form-select" }, selectOptions([["cloudflare", "Cloudflare"]], state.dns_provider));
@@ -354,14 +372,14 @@ registerPage("site-create", (ctx) => {
         el("div", { class: "col-md-6" },
           el("label", { class: "form-label", for: adminPassword.id, text: "Admin password" }),
           el("div", { class: "d-flex gap-2" }, adminPassword, generate),
-          el("div", { class: "form-text", text: "Leave blank to generate. Shown once after creation." })),
+          el("div", { class: "form-text", text: "Leave blank to generate on the server; shown once after creation." })),
         inputField("Admin email", adminEmail, adminEmailMessage),
         el("div", { class: "col-md-6" },
           el("label", { class: "form-label", for: wpVersion.id, text: "WordPress version" }), wpVersion,
           el("div", { class: "form-text", text: "Blank downloads the latest release." })),
         el("div", { class: "col-md-6" },
           el("label", { class: "form-label", for: multisite.id, text: "Multisite" }), multisite,
-          el("div", { class: "form-text", text: "Network setup is not automated yet; selecting Yes creates a subdirectory single site." })));
+          el("div", { class: "form-text", text: "Network setup is not automated yet; Yes still creates a subdirectory single site." })));
     }
     const back = el("button", { class: "btn", type: "button", text: "Back" });
     const next = el("button", { class: "btn btn-primary", type: "button", text: "Review" });
@@ -371,11 +389,14 @@ registerPage("site-create", (ctx) => {
       step = 3;
       render();
     });
+    stepIndicator();
     card.replaceChildren(
-      el("div", { class: "card-body" }, stepIndicator(),
-        el("h3", { class: "card-title", text: "Options" }),
-        el("p", { class: "text-secondary", text: "Set the integrations to configure during creation." }),
-        el("div", { class: "row g-3" }, fields)),
+      el("div", { class: "wpfy-state-card-head" },
+        el("h2", { class: "wpfy-state-card-title", text: "WordPress and runtime options" }),
+        el("p", { class: "wpfy-state-card-subtitle", text: "These values are applied during creation; advanced changes remain available from the site later." })),
+      el("div", { class: "row" }, fields),
+      el("div", { class: "wpfy-state-note", role: "note" }, icon("info-circle"),
+        el("p", { text: "Certificate issuance waits for DNS/IP preflight. If DNS fails, the site can still be created and TLS retried later from Settings." })),
       footer(back, next));
   }
 
@@ -416,25 +437,29 @@ registerPage("site-create", (ctx) => {
       ["Admin password", state.admin_password ? "Provided" : "Generated on the server"],
       ["WordPress version", summaryValue(state.wp_version, "latest")], ["Multisite", state.multisite === "yes" ? "Yes" : "No"],
     );
-    return entries.flatMap(([label, value]) => [el("dt", { class: "col-sm-4 text-secondary", text: label }), el("dd", { class: "col-sm-8", text: value })]);
+    /* The Pen splits the summary across two key/value columns, filling the
+       left one first. */
+    const half = Math.ceil(entries.length / 2);
+    const column = (rows) => el("dl", { class: "wpfy-kv" }, rows.map(([label, value]) =>
+      el("div", { class: "wpfy-kv-row" }, el("dt", { text: label }), el("dd", { text: value }))));
+    return el("div", { class: "wpfy-two-col" }, column(entries.slice(0, half)), column(entries.slice(half)));
   }
 
   function renderPlan(plan) {
     const changes = Array.isArray(plan.changes) ? plan.changes : [];
     const restarts = Array.isArray(plan.restarts) ? plan.restarts : [];
+    /* The dry-run caveat is already stated in the panel this renders into. */
     return el("div", { class: "alert alert-info mb-0", role: "status" },
-      el("strong", { text: "Preview only. " }),
-      el("span", { text: "This plan does not create a site and does not validate cache or SFTP work." }),
-      el("div", { class: "mt-2" }, el("strong", { text: "Changes" }),
+      el("div", {}, el("strong", { text: "Changes" }),
         changes.length ? el("ul", { class: "mb-0" }, changes.map((change) => el("li", { text: String(change) }))) : el("span", { class: "ms-2", text: "None reported." })),
       restarts.length ? el("div", { class: "mt-2" }, el("strong", { text: "Restarts" }), el("ul", { class: "mb-0" }, restarts.map((restart) => el("li", { text: String(restart) })))) : null);
   }
 
   function renderReview(message = null) {
-    const previewResult = el("div", { class: "mt-3" });
-    const preview = el("button", { class: "btn btn-outline-primary", type: "button", text: "Preview plan" });
+    const previewResult = el("div", {});
+    const preview = el("button", { class: "btn", type: "button", icon: "eye", text: "Preview plan" });
     const create = el("button", { class: "btn btn-primary", type: "button", icon: "plus", text: "Create site" });
-    const back = el("button", { class: "btn", type: "button", text: "Back" });
+    const back = el("button", { class: "btn", type: "button", icon: "arrow-left", text: "Back" });
     back.addEventListener("click", () => { step = 2; errors = {}; render(); });
     preview.addEventListener("click", async () => {
       try {
@@ -462,7 +487,7 @@ registerPage("site-create", (ctx) => {
           const job = await pollJob(response.job_id, {
             signal: ctx.signal,
             onStep: (steps) => {
-              if (!ctx.signal.aborted) progress.replaceChildren(...steps.map((item) => el("li", { class: "list-group-item", text: stepText(item) })));
+              if (!ctx.signal.aborted) progress.replaceChildren(...steps.map((item) => el("li", { text: stepText(item) })));
             },
           });
           if (ctx.signal.aborted) return;
@@ -478,23 +503,32 @@ registerPage("site-create", (ctx) => {
         else renderReview(error.message);
       }
     });
+    stepIndicator();
+    /* `replaceChildren` stringifies a null argument into the literal text
+       "null", so the optional error block is spread, not passed inline. */
     card.replaceChildren(
-      el("div", { class: "card-body" }, stepIndicator(),
-        el("h3", { class: "card-title", text: "Review" }),
-        el("p", { class: "text-secondary", text: "Confirm the values that will be sent to the server." }),
-        message ? el("div", { class: "alert alert-danger", role: "alert", text: message }) : null,
-        el("dl", { class: "row mb-0" }, reviewRows()),
+      el("div", { class: "wpfy-state-card-head" },
+        el("h2", { class: "wpfy-state-card-title", text: "Review" }),
+        el("p", { class: "wpfy-state-card-subtitle", text: "Confirm exactly what will be sent to the server." })),
+      ...(message ? [el("div", { class: "alert alert-danger", role: "alert", text: message })] : []),
+      reviewRows(),
+      el("div", { class: "wpfy-preview-panel" },
+        el("div", { class: "wpfy-preview-head" },
+          el("h3", { text: "Preview plan" }),
+          preview),
+        el("p", { text: "Preview performs a dry run: it reports planned changes and restarts without creating a site or validating cache/SFTP runtime work." }),
         previewResult),
-      footer(back, el("div", { class: "d-flex gap-2" }, preview, create)));
+      footer(back, create));
   }
 
   function renderProgress() {
-    const progress = el("ul", { class: "list-group list-group-flush mt-3", "aria-live": "polite" });
-    card.replaceChildren(el("div", { class: "card-body text-center py-5" },
-      el("div", { class: "spinner-border text-primary", role: "status" }, el("span", { class: "visually-hidden", text: "Creating site" })),
-      el("h3", { class: "mt-3 mb-1", text: `Creating ${state.domain.trim().toLowerCase()}` }),
-      el("p", { class: "text-secondary", text: "The site is being created. Keep this page open while the job runs." }),
-      progress));
+    const progress = el("ul", { class: "wpfy-step-log", "aria-live": "polite" });
+    card.replaceChildren(
+      el("div", { class: "wpfy-state-card-head" },
+        el("div", { class: "spinner-border text-primary", role: "status" }, el("span", { class: "visually-hidden", text: "Creating site" })),
+        el("h2", { class: "wpfy-state-card-title", text: `Creating ${state.domain.trim().toLowerCase()}` }),
+        el("p", { class: "wpfy-state-card-subtitle", text: "The site is being created. Keep this page open while the job runs." })),
+      progress);
     return progress;
   }
 
@@ -503,49 +537,80 @@ registerPage("site-create", (ctx) => {
     const result = job.result || {};
     const domain = state.domain.trim().toLowerCase();
     const touched = Array.isArray(result.touched) ? result.touched : [];
+    ctx.header({ title: "Create site", subtitle: "The isolated site was created successfully.",
+      breadcrumb: [["/dashboard", "Dashboard"], ["/sites", "Sites"], [null, "Create site"]] });
+    const factValue = (value) => value === null || value === undefined || value === "" ? "—" : String(value);
     const facts = [
-      // Twenty-odd absolute paths inline drown everything else on the page, so
-      // the list is available but folded. <details> needs no script.
-      touched.length ? el("details", { class: "mb-2" },
-        el("summary", { text: `${touched.length} path${touched.length === 1 ? "" : "s"} written` }),
-        el("ul", { class: "mt-2 mb-0 font-monospace small text-break" }, touched.map((path) => el("li", { text: String(path) })))) : null,
-      result.runtime ? resultDetails("Runtime", result.runtime) : null,
-      result.cache ? el("div", { class: "mb-2" }, el("strong", { text: "Cache: " }),
-        el("span", { text: `page ${result.cache.page_cache}, object ${result.cache.object_cache}` })) : null,
-      result.sftp ? resultDetails("SFTP", result.sftp) : null,
-    ].filter(Boolean);
-    const again = el("button", { class: "btn btn-outline-primary", type: "button", text: "Create another site" });
-    again.addEventListener("click", () => { state = { ...DEFAULT_STATE }; errors = {}; step = 1; render(); });
-    // Credentials are shown exactly once and belong on the success card itself.
-    const body = el("div", { class: "card-body" },
-      el("div", { class: "alert alert-success", role: "status" }, el("strong", { text: "Site created. " }), el("span", { text: `${domain} is ready to manage.` })),
-      el("h3", { class: "card-title", text: domain }),
-      facts.length ? el("div", { class: "text-secondary mb-3" }, facts) : null,
-      el("div", { class: "d-flex flex-wrap gap-2" },
-        el("a", { class: "btn btn-primary", href: `/site/${encodeURIComponent(domain)}/overview`, dataset: { route: "true" }, text: "Manage site" }), again));
-    if (job.one_time) {
-      body.append(credentialsBlock(domain, job.one_time, {
+      ["Runtime", result.runtime?.message || (result.runtime?.ok === false ? "Failed" : null)],
+      ["Page cache", result.cache?.page_cache],
+      ["Object cache", result.cache?.object_cache],
+      ["SFTP", result.sftp?.message || (state.enable_sftp ? null : "Off")],
+      ["Paths written", touched.length ? `${touched.length} path${touched.length === 1 ? "" : "s"}` : null],
+    ];
+    const factsList = el("dl", { class: "wpfy-kv" }, facts.map(([label, value]) =>
+      el("div", { class: "wpfy-kv-row" }, el("dt", { text: label }), el("dd", { text: factValue(value) }))));
+    const paths = touched.length ? el("details", { class: "mt-3" },
+      el("summary", { text: "View paths written" }),
+      el("ul", { class: "mt-2 mb-0 font-monospace small text-break" }, touched.map((path) => el("li", { text: String(path) })))) : null;
+    const again = el("button", { class: "btn", type: "button", icon: "plus", text: "Create another" });
+    again.addEventListener("click", () => {
+      state = { ...DEFAULT_STATE };
+      errors = {};
+      step = 1;
+      card.className = "wpfy-state-card";
+      render();
+    });
+    stepIndicator(true);
+    const summary = el("section", { class: "wpfy-state-card" },
+      el("div", { class: "wpfy-state-card-head" },
+        el("h2", { class: "wpfy-state-card-title", text: domain }),
+        el("p", { class: "wpfy-state-card-subtitle", text: "Creation summary" })),
+      factsList,
+      ...(paths ? [paths] : []));
+    // Credentials are shown exactly once, in the Pen's right-hand column.
+    const credentials = job.one_time
+      ? credentialsBlock(domain, job.one_time, {
         adminUser: state.admin_user.trim() || "admin",
         adminEmail: state.admin_email.trim() || `admin@${domain}`,
         adminPassword: state.admin_password,
-      }, state.letsencrypt === "off" ? "http" : "https"));
-    }
-    card.replaceChildren(body);
+      }, state.letsencrypt === "off" ? "http" : "https")
+      : null;
+    /* The Pen's success screen has no card around the whole stage: the banner,
+       the two columns and the actions sit directly on the page. */
+    card.className = "wpfy-create-success";
+    card.replaceChildren(
+      el("div", { class: "wpfy-state-note", role: "status" }, icon("circle-check"),
+        el("div", {},
+          el("b", { text: "Site created" }),
+          el("p", { text: `${domain} is ready to manage.` }))),
+      credentials ? el("div", { class: "wpfy-two-col" }, summary, credentials) : summary,
+      el("div", { class: "wpfy-state-actions" }, again,
+        el("a", { class: "btn btn-primary", href: `/site/${encodeURIComponent(domain)}/overview`, dataset: { route: "true" }, icon: "arrow-right", text: "Manage site" })));
   }
 
   function renderFailure(message) {
-    card.replaceChildren(el("div", { class: "card-body" },
+    const back = el("button", { class: "btn btn-primary", type: "button", text: "Back to the form" });
+    back.addEventListener("click", () => renderReview());
+    card.replaceChildren(
       el("div", { class: "alert alert-danger", role: "alert", text: message }),
-      el("button", { class: "btn btn-primary", type: "button", text: "Back to the form", onclick: () => renderReview() })));
+      el("div", { class: "wpfy-state-actions" }, back));
   }
 
   function renderPollFailure(message) {
-    card.replaceChildren(el("div", { class: "card-body" },
+    card.replaceChildren(
       el("div", { class: "alert alert-danger", role: "alert", text: message }),
-      el("a", { class: "btn btn-primary", href: "/events", dataset: { route: "true" }, text: "Open Events" })));
+      el("div", { class: "wpfy-state-actions" },
+        el("a", { class: "btn btn-primary", href: "/events", dataset: { route: "true" }, text: "Open Events" })));
   }
 
   function render() {
+    card.className = "wpfy-state-card";
+    ctx.header({ title: "Create site",
+      subtitle: step === 1
+        ? "Configure a new isolated site. WordPress-specific options follow after the runtime basics."
+        : "Configure a new isolated site in three deliberate steps.",
+      breadcrumb: [["/dashboard", "Dashboard"], ["/sites", "Sites"], [null, "Create site"]],
+    });
     if (step === 1) renderSite();
     else if (step === 2) renderOptions();
     else renderReview();

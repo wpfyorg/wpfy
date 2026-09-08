@@ -1,0 +1,170 @@
+/* Site-management surfaces from the final WPFY Pen. Scoped to site pages.
+ * Values come from `Screen / Site / Overview` and its sibling tab screens.
+ * Shared primitives (section card, table shell, key/value rows, pill tabs,
+ * metric band) live in panel.css — see PRIMITIVES.md. */
+
+/* The Pen's site screens have no shell page header: the site hero below is the
+   header. `page-site.js` therefore sets an empty title, and only a header whose
+   H1 is empty collapses. Every other page keeps its header untouched. */
+.wpfy-page-header:has(h1:empty){display:none}
+
+.wpfy-site-page{display:flex;flex-direction:column;gap:12px}
+.wpfy-site-page--overview,.wpfy-site-page--settings,.wpfy-site-page--data,.wpfy-site-page--file-manager,.wpfy-site-page--cron,.wpfy-site-page--logs,.wpfy-site-page--services,.wpfy-site-page--wp-cli{min-width:0}
+
+/* Site header: domain 21px + health pill, meta line, right-aligned actions.
+   Plain — the Pen puts no card around it. */
+.wpfy-site-hero{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.wpfy-site-identity{display:flex;min-width:0;flex-direction:column;gap:3px}
+.wpfy-site-title-row{display:flex;align-items:center;gap:9px}
+.wpfy-site-domain{margin:0;overflow:hidden;color:var(--wpfy-ink);font-size:21px;font-weight:600;letter-spacing:0;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}
+.wpfy-site-meta{margin:0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-body);font-weight:400}
+.wpfy-site-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:7px}
+
+/* Nine-tab pill bar. Alias of .wpfy-pill-tabs so either name works. */
+.wpfy-site-tabs{display:flex;gap:3px;overflow-x:auto;border-bottom:1px solid var(--wpfy-border)}
+.wpfy-site-tabs a,.wpfy-site-tabs button{display:inline-flex;height:31px;flex:0 0 auto;align-items:center;padding:0 10px;border:0;border-radius:9px 9px 0 0;background:transparent;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:400;text-decoration:none;white-space:nowrap}
+.wpfy-site-tabs a:hover,.wpfy-site-tabs button:hover{background:var(--wpfy-band);color:var(--wpfy-ink)}
+.wpfy-site-tabs a.active,.wpfy-site-tabs button.active{background:var(--wpfy-blue-soft);color:var(--wpfy-rail)}
+
+/* Site body layout: metric band, then equal-width split rows. */
+.wpfy-site-body{display:flex;flex-direction:column;gap:12px}
+.wpfy-site-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.wpfy-site-grid>*{min-width:0}
+.wpfy-site-stack{display:flex;flex-direction:column;gap:10px}
+
+/* Site-level metric band: 70px card, 14px value (page-level is 88/23). */
+.wpfy-site-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.wpfy-site-metric{display:flex;height:70px;min-width:0;flex-direction:column;gap:3px;padding:11px 13px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface)}
+.wpfy-site-metric span{display:block;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase}
+.wpfy-site-metric strong{display:block;overflow:hidden;color:var(--wpfy-ink);font-size:var(--wpfy-fs-metric-site);font-weight:400;letter-spacing:0;text-overflow:ellipsis;white-space:nowrap}
+.wpfy-site-metric em{display:block;overflow:hidden;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-style:normal;text-overflow:ellipsis;white-space:nowrap}
+
+/* Legacy section wrapper kept for tabs not yet re-skinned; same contract as
+   .wpfy-section but with a ruled head. */
+.wpfy-site-section{overflow:hidden;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-md);background:var(--wpfy-surface)}
+.wpfy-site-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:15px 17px;border-bottom:1px solid var(--wpfy-border)}
+.wpfy-site-section-head h3{margin:0;font-size:var(--wpfy-fs-title);font-weight:600}
+.wpfy-site-section-head p{margin:3px 0 0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-body)}
+.wpfy-site-section-body{padding:15px 17px}
+
+/* Bare block head (Cron intro, Diagnostics head): 14px title, no card. */
+.wpfy-site-block-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.wpfy-site-block-head h2{margin:0;color:var(--wpfy-ink);font-size:14px;font-weight:600;line-height:1.2}
+.wpfy-site-block-head p{margin:3px 0 0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-body)}
+
+/* Soft-blue note strip: the Pen's service-isolation and cron-safety banners. */
+.wpfy-site-note{display:flex;min-height:54px;align-items:center;gap:9px;padding:10px 14px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-blue-soft);color:var(--wpfy-rail);font-size:var(--wpfy-fs-body)}
+.wpfy-site-note .icon{width:16px;height:16px;flex:0 0 auto;color:var(--wpfy-cobalt)}
+.wpfy-site-note p{margin:0}
+
+/* Dark terminal panel: logs tail, WP-CLI output, generated-config preview. */
+.wpfy-site-code,.wpfy-site-terminal{max-width:100%;overflow:auto;border-radius:var(--wpfy-radius-md);background:var(--wpfy-rail-surface);font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:var(--wpfy-fs-body);line-height:1.55}
+.wpfy-site-code{padding:12px 13px;color:#E2E8F0;white-space:pre}
+.wpfy-site-terminal{display:flex;flex-direction:column;gap:6px;padding:16px 18px}
+.wpfy-site-terminal-head{color:#A8B3C7}
+.wpfy-site-terminal-line{color:#E2E8F0;white-space:pre}
+.wpfy-site-terminal-line--prompt{color:#86EFAC}
+.wpfy-site-terminal-foot{margin-top:7px;color:#64748B;font-size:var(--wpfy-fs-micro)}
+
+/* Action bars. `--end` right-aligns (Settings apply row, Data backup row). */
+.wpfy-site-operation-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.wpfy-site-operation-bar--end{justify-content:flex-end}
+.wpfy-site-operation-bar>.form-control,.wpfy-site-operation-bar>.form-select{width:auto;min-width:0;flex:1 1 160px}
+
+/* Read-only path chip in the file-manager toolbar. */
+.wpfy-site-path{display:flex;height:40px;min-width:0;flex:1 1 0;align-items:center;padding:0 12px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface);color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* File manager: 260px tree card + listing card. */
+.wpfy-site-file-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:10px;align-items:start}
+.wpfy-site-file-sidebar,.wpfy-site-file-main{min-width:0}
+.wpfy-site-tree{display:flex;flex-direction:column}
+.wpfy-site-tree button{display:flex;width:100%;height:31px;align-items:center;gap:8px;padding:0 2px;border:0;border-radius:7px;background:transparent;color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);text-align:left}
+.wpfy-site-tree button:hover{background:var(--wpfy-band)}
+.wpfy-site-tree button .icon{width:14px;height:14px;flex:0 0 auto;color:var(--wpfy-muted)}
+.wpfy-site-tree button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wpfy-site-tree button.is-nested{padding-left:12px}
+.wpfy-site-tree button.active{color:var(--wpfy-rail);font-weight:600}
+
+/* Row actions stay on one line: a full-width control in a 40px cell triples
+   the row height (the file manager's permission select did exactly that). */
+.wpfy-site-page .wpfy-cell-action{white-space:nowrap}
+.wpfy-site-page .wpfy-cell-action .btn-list{flex-wrap:nowrap}
+.wpfy-site-page .wpfy-cell-action .form-select,.wpfy-site-page .wpfy-cell-action .form-control{width:auto;min-width:70px;min-height:28px;padding:0 20px 0 8px;font-size:var(--wpfy-fs-micro)}
+
+/* Diagnostics: 66px check rows, icon + copy + status pill. */
+.wpfy-site-diagnostic-list{display:grid;gap:8px}
+.wpfy-site-diagnostic{display:grid;grid-template-columns:18px minmax(0,1fr) auto;min-height:66px;gap:12px;align-items:center;padding:10px 14px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface)}
+.wpfy-site-diagnostic .icon{width:18px;height:18px;color:var(--wpfy-muted)}
+.wpfy-site-diagnostic .icon.is-pass{color:var(--wpfy-ok-ink)}
+.wpfy-site-diagnostic .icon.is-fail{color:var(--wpfy-danger)}
+.wpfy-site-diagnostic h3{margin:0;color:var(--wpfy-ink);font-size:var(--wpfy-fs-subtitle);font-weight:400}
+.wpfy-site-diagnostic p{margin:3px 0 0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro)}
+
+/* Danger zone (Settings). */
+.wpfy-site-danger{display:flex;flex-direction:column;gap:9px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--wpfy-coral) 42%,var(--wpfy-border));border-radius:var(--wpfy-radius-md);background:color-mix(in srgb,var(--wpfy-coral) 8%,var(--wpfy-surface))}
+.wpfy-site-danger h2{margin:0;color:var(--wpfy-coral);font-size:var(--wpfy-fs-title);font-weight:600}
+.wpfy-site-danger p{margin:0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-body)}
+
+/* WP-CLI command row: field + run button on one 40px line. */
+.wpfy-site-command-row{display:flex;align-items:center;gap:8px}
+.wpfy-site-command-row .form-control{flex:1 1 0;min-width:0}
+
+/* ==========================================================================
+   State card — the Pen's `Settings / Edit`, `Data / Backups Disabled`,
+   `Data / Backup Setup` and `Cron / Add` screens. Each is a VIEW STATE of its
+   tab: one 22px card that replaces the tab body. Its type scale is
+   deliberately larger than the rest of the site surface (19/12/11/10px),
+   matching the Pen exactly.
+   ========================================================================== */
+.wpfy-state-card{display:flex;flex-direction:column;gap:16px;padding:22px;border:1px solid var(--wpfy-border);border-radius:12px;background:var(--wpfy-surface)}
+.wpfy-state-card-head{display:flex;flex-direction:column;gap:4px}
+.wpfy-state-card-title{margin:0;color:var(--wpfy-ink);font-size:19px;font-weight:600;line-height:1.2}
+.wpfy-state-card-subtitle{margin:0;color:var(--wpfy-muted);font-size:12px;line-height:1.45}
+.wpfy-state-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.wpfy-state-tab{display:inline-flex;height:32px;align-items:center;justify-content:center;padding:0 11px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface);color:var(--wpfy-ink);font-size:11px;font-weight:400;white-space:nowrap}
+.wpfy-state-tab:hover{border-color:color-mix(in srgb,var(--wpfy-cobalt) 32%,var(--wpfy-border));background:var(--wpfy-blue-soft)}
+.wpfy-state-tab--inert{cursor:default;color:var(--wpfy-muted)}
+.wpfy-state-tab--inert:hover{border-color:var(--wpfy-border);background:var(--wpfy-surface)}
+.wpfy-state-tab.active,.wpfy-state-tab.active:hover,.wpfy-state-tab--inert.active,.wpfy-state-tab--inert.active:hover{border-color:var(--wpfy-cobalt);background:var(--wpfy-cobalt);color:#fff}
+.wpfy-state-form{display:flex;flex-direction:column;gap:12px}
+.wpfy-state-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wpfy-state-field{display:flex;min-width:0;flex-direction:column;gap:5px}
+.wpfy-state-field>.form-label,.wpfy-state-field>label{margin:0;color:var(--wpfy-muted);font-size:10px;font-weight:400}
+.wpfy-state-field .form-control,.wpfy-state-field .form-select,.wpfy-state-value{display:flex;width:100%;min-height:40px;align-items:center;padding:0 12px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-canvas);color:var(--wpfy-ink);font-size:11px}
+.wpfy-state-field textarea.form-control{min-height:96px;padding-block:10px}
+.wpfy-state-note{display:flex;align-items:center;gap:8px;padding:10px;border-radius:var(--wpfy-radius-sm);background:var(--wpfy-blue-soft);color:var(--wpfy-cobalt);font-size:11px}
+.wpfy-state-note .icon{width:14px;height:14px;flex:0 0 auto}
+.wpfy-state-note p{margin:0}
+.wpfy-state-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.wpfy-state-actions .btn{min-height:34px;padding:0 12px;font-size:11px}
+.wpfy-state-status{margin:0;color:var(--wpfy-muted);font-size:11px}
+
+.wpfy-site-page .card{box-shadow:none}
+.wpfy-site-page .table-responsive{overflow:hidden;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm)}
+.wpfy-site-page .table-responsive .table{background:var(--wpfy-surface)}
+
+@media(max-width:1000px){.wpfy-site-grid{grid-template-columns:1fr}.wpfy-site-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.wpfy-site-file-layout{grid-template-columns:1fr}}
+@media(max-width:720px){.wpfy-site-hero{align-items:flex-start;flex-direction:column}.wpfy-site-metrics{grid-template-columns:1fr 1fr}.wpfy-state-row{grid-template-columns:1fr}}
+
+/* Create site — Pen step pills, runtime option boxes, review preview panel */
+.wpfy-step-tab{gap:7px}
+.wpfy-step-tab.active,.wpfy-step-tab.active:hover{border-color:var(--wpfy-cobalt);background:var(--wpfy-surface);color:var(--wpfy-cobalt)}
+.wpfy-step-tab.done,.wpfy-step-tab.done:hover{border-color:color-mix(in srgb,var(--wpfy-cobalt) 32%,var(--wpfy-border));background:var(--wpfy-blue-soft);color:var(--wpfy-cobalt)}
+.wpfy-step-tab-index{color:var(--wpfy-cobalt);font-weight:650}
+.wpfy-step-tab:not(.active):not(.done) .wpfy-step-tab-index{color:var(--wpfy-muted)}
+.wpfy-group-label{font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--wpfy-muted)}
+.wpfy-option-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.wpfy-option{display:flex;flex-direction:column;gap:3px;padding:12px 13px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface)}
+.wpfy-option.is-on{border-color:var(--wpfy-cobalt);background:var(--wpfy-blue-soft)}
+.wpfy-option b{font-size:11px;font-weight:400;color:var(--wpfy-ink)}
+.wpfy-option span{font-size:var(--wpfy-fs-body);color:var(--wpfy-muted)}
+.wpfy-option.is-on span{color:var(--wpfy-cobalt)}
+.wpfy-preview-panel{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:var(--wpfy-radius-sm);background:var(--wpfy-band)}
+.wpfy-preview-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.wpfy-preview-head h3{margin:0;font-size:11px;font-weight:400;color:var(--wpfy-ink)}
+.wpfy-preview-panel>p{margin:0;font-size:var(--wpfy-fs-body);color:var(--wpfy-muted)}
+.wpfy-create-success{display:flex;flex-direction:column;gap:14px}
+.wpfy-create-success .wpfy-state-note b{font-size:11px;color:var(--wpfy-cobalt)}
+.wpfy-create-success .wpfy-state-note p{margin:0;color:var(--wpfy-muted)}
+.wpfy-step-log{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:var(--wpfy-fs-body);color:var(--wpfy-muted)}
+@media(max-width:860px){.wpfy-option-grid{grid-template-columns:1fr}}

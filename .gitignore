@@ -28,6 +28,7 @@ node_modules
 .omc/
 .playwright-mcp/page-*.yml
 .superpowers/brainstorm/
+docs/superpowers/
 .vitepress/cache/
 .agent-work/
 
@@ -49,6 +50,10 @@ codedebrief-out/codedebrief.toml
 
 # Sandbox created by scripts/panel-demo.sh
 .panel-demo/
+.panel-preview-*/
+.panel-rewrite-smoke/
+.serena/
+design/.pi/
 _bmad/
 .agent/
 .claude/

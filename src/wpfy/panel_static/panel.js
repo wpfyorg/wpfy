@@ -22,7 +22,7 @@
  *   - CSP is `default-src 'self'` with no `'unsafe-inline'`: no inline styles,
  *     no inline handlers, and no innerHTML with interpolated data. Build DOM
  *     with el().
- *   - Nothing loads from a third-party origin. Tabler is vendored.
+ *   - Nothing loads from a third-party origin. Components are local.
  */
 
 "use strict";
@@ -64,7 +64,7 @@ export function icon(name, className = "icon") {
 }
 
 /**
- * Tabler's empty block, with a glyph.
+ * First-party empty block with a glyph.
  *
  * "Nothing here" is the state a panel spends most of its life in on a fresh
  * install, and a bare line of grey text reads like a failure. The icon gives
@@ -89,8 +89,8 @@ export function emptyRow(columns, glyph, text) {
 /**
  * `scrollIntoView` with the motion preference honoured.
  *
- * Tabler's `prefers-reduced-motion` block sets `scroll-behavior` in CSS, but an
- * explicit `behavior` argument beats it -- so a bare
+ * The stylesheet honors `prefers-reduced-motion`, but an explicit `behavior`
+ * argument beats CSS -- so a bare
  * `scrollIntoView({ behavior: "smooth" })` keeps animating for an operator who
  * asked their OS for no motion. The query is read per call, not once at module
  * load, because the setting can change while the panel is open.
@@ -101,7 +101,117 @@ export function scrollIntoViewSafe(element, options = {}) {
 }
 
 const show = (node, visible) => node?.classList.toggle("d-none", !visible);
-const tabler = () => window.tabler;
+
+const FOCUSABLE = [
+  "a[href]", "button:not([disabled])", "input:not([disabled])", "select:not([disabled])",
+  "textarea:not([disabled])", "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+let activeModal = null;
+
+function openModal(modal, initialFocus, onClose) {
+  activeModal?.close(false);
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let closed = false;
+  const close = (outcome) => {
+    if (closed) return;
+    closed = true;
+    modal.removeEventListener("keydown", onKeydown);
+    modal.remove();
+    document.documentElement.classList.remove("wpfy-modal-open");
+    if (activeModal?.modal === modal) activeModal = null;
+    previousFocus?.focus();
+    onClose(outcome);
+  };
+  const onKeydown = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close(false);
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const controls = [...modal.querySelectorAll(FOCUSABLE)].filter((node) => !node.hasAttribute("hidden"));
+    if (!controls.length) {
+      event.preventDefault();
+      return;
+    }
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  modal.addEventListener("keydown", onKeydown);
+  modal.addEventListener("pointerdown", (event) => {
+    if (event.target === modal) close(false);
+  });
+  document.body.append(modal);
+  document.documentElement.classList.add("wpfy-modal-open");
+  activeModal = { modal, close };
+  requestAnimationFrame(() => {
+    modal.classList.add("is-open");
+    (initialFocus || modal).focus();
+  });
+  return close;
+}
+
+function closeDropdowns(except = null) {
+  document.querySelectorAll(".dropdown.is-open").forEach((dropdown) => {
+    if (dropdown === except) return;
+    dropdown.classList.remove("is-open");
+    dropdown.querySelector("[data-dropdown-toggle]")?.setAttribute("aria-expanded", "false");
+  });
+}
+
+function setRailOpen(open) {
+  const app = $("app");
+  const button = $("btn-rail-toggle");
+  app?.classList.toggle("rail-open", open);
+  button?.setAttribute("aria-expanded", String(open));
+  button?.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+}
+
+function closeRail() {
+  setRailOpen(false);
+}
+
+function wireLocalComponents() {
+  $("btn-rail-toggle")?.addEventListener("click", () => {
+    setRailOpen(!$("app")?.classList.contains("rail-open"));
+  });
+  $("rail-backdrop")?.addEventListener("click", closeRail);
+  document.querySelectorAll("[data-dropdown-toggle]").forEach((toggle) => {
+    toggle.addEventListener("click", (event) => {
+      event.preventDefault();
+      const dropdown = toggle.closest(".dropdown");
+      if (!dropdown) return;
+      const open = !dropdown.classList.contains("is-open");
+      closeDropdowns(open ? dropdown : null);
+      dropdown.classList.toggle("is-open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+    });
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".dropdown")) closeDropdowns();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || activeModal) return;
+    const openDropdown = document.querySelector(".dropdown.is-open");
+    if (openDropdown) {
+      closeDropdowns();
+      openDropdown.querySelector("[data-dropdown-toggle]")?.focus();
+      return;
+    }
+    if ($("app")?.classList.contains("rail-open")) closeRail();
+  });
+  window.matchMedia("(min-width: 992px)").addEventListener("change", (event) => {
+    if (event.matches) closeRail();
+  });
+}
 
 /* ---- session state ---- */
 
@@ -341,7 +451,7 @@ export function toast(message, isError = false) {
   const container = $("toast-container");
   if (!container) return;
   const node = el("div", {
-    class: `toast align-items-center border-0 ${isError ? "text-bg-danger" : "text-bg-dark"}`,
+    class: `toast ${isError ? "toast-error" : "toast-success"}`,
     role: isError ? "alert" : "status",
     "aria-live": isError ? "assertive" : "polite",
     "aria-atomic": "true",
@@ -349,21 +459,20 @@ export function toast(message, isError = false) {
     el("div", { class: "toast-body", text: message }),
     el("button", {
       type: "button",
-      class: "btn-close btn-close-white me-2 m-auto",
-      "data-bs-dismiss": "toast",
+      class: "btn-close",
       "aria-label": "Close",
     })));
   container.append(node);
-  const toastApi = new (tabler().Toast)(node, { delay: isError ? 8000 : 5000 });
-  node.addEventListener("hidden.bs.toast", () => node.remove());
-  toastApi.show();
+  const dismiss = () => node.remove();
+  node.querySelector("button")?.addEventListener("click", dismiss);
+  setTimeout(dismiss, isError ? 8000 : 5000);
 }
 
 /**
  * The panel's single destructive-confirm pattern. Pass `keyword` to require
  * the operator to type it (site domains, database names) — anything that
- * destroys data or publishes something should. Bootstrap's modal brings the
- * focus trap and focus restoration the old hand-rolled dialogs lacked.
+ * destroys data or publishes something should. The local dialog brings focus
+ * trapping and focus restoration without a framework runtime.
  *
  * Escape, backdrop, and Cancel all resolve false. An explicit confirm resolves
  * true, or — when `keyword` was required — the exact text the operator typed,
@@ -391,12 +500,15 @@ export function confirmAction({ title, message, detail = "", confirmLabel = "Con
       input.addEventListener("input", () => { confirm.disabled = input.value !== keyword; });
     }
 
-    const modal = el("div", { class: "modal modal-blur fade", tabindex: "-1", role: "dialog", "aria-modal": "true" },
+    const titleId = "wpfy-confirm-title";
+    const modal = el("div", {
+      class: "modal", tabindex: "-1", role: "dialog", "aria-modal": "true", "aria-labelledby": titleId,
+    },
       el("div", { class: "modal-dialog modal-sm modal-dialog-centered", role: "document" },
         el("div", { class: "modal-content" },
           el("div", { class: `modal-status ${danger ? "bg-danger" : "bg-primary"}` }),
           el("div", { class: "modal-body text-center py-4" },
-            el("h3", { class: "mb-2", text: title }),
+            el("h3", { id: titleId, class: "mb-2", text: title }),
             el("div", { class: "text-secondary", text: message }),
             detail ? el("div", { class: "text-secondary small mt-2", text: detail }) : null,
             keyword
@@ -408,16 +520,13 @@ export function confirmAction({ title, message, detail = "", confirmLabel = "Con
             el("div", { class: "w-100" },
               el("div", { class: "row" },
                 el("div", { class: "col" },
-                  el("button", { type: "button", class: "btn w-100", "data-bs-dismiss": "modal", text: "Cancel" })),
+                  el("button", { type: "button", class: "btn w-100", text: "Cancel" })),
                 el("div", { class: "col" }, confirm)))))));
 
-    document.body.append(modal);
-    const api = new (tabler().Modal)(modal);
-    let outcome = false;
-    confirm.addEventListener("click", () => { outcome = keyword ? input.value : true; api.hide(); });
-    modal.addEventListener("hidden.bs.modal", () => { modal.remove(); resolve(outcome); });
-    modal.addEventListener("shown.bs.modal", () => (input || confirm).focus());
-    api.show();
+    const cancel = modal.querySelector(".modal-footer .btn");
+    const close = openModal(modal, input || confirm, resolve);
+    cancel?.addEventListener("click", () => close(false));
+    confirm.addEventListener("click", () => close(keyword ? input.value : true));
   });
 }
 
@@ -650,23 +759,34 @@ function stopStream() {
 
 /* ---- theme ---- */
 
-function applyTheme(value) {
+function normalizeTheme(value) {
+  return ["light", "dark", "system"].includes(value) ? value : "system";
+}
+
+export function applyTheme(value) {
+  const preference = normalizeTheme(value);
   const root = document.documentElement;
-  const dark = value === "dark"
-    || (value === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  // `data-theme` is the panel's own token switch; `data-bs-theme` is Tabler's.
-  // They move together so a component never renders half-light.
-  if (value === "auto") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", value);
-  root.setAttribute("data-bs-theme", dark ? "dark" : "light");
+  // System has no attribute: the CSS media query makes pre-auth screens follow
+  // the OS before JavaScript can read a saved account preference.
+  if (preference === "system") root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", preference);
+}
+
+export function setThemePreference(value) {
+  const preference = normalizeTheme(value);
+  localStorage.setItem("wpfy-panel-theme", preference);
+  applyTheme(preference);
+  return preference;
 }
 
 function initTheme() {
-  const stored = localStorage.getItem("wpfy-panel-theme") || "auto";
+  const rawStored = localStorage.getItem("wpfy-panel-theme") || "system";
+  const stored = normalizeTheme(rawStored);
+  if (rawStored === "auto") localStorage.setItem("wpfy-panel-theme", "system");
   applyTheme(stored);
   const control = $("theme-control");
   const sync = (value) => control?.querySelectorAll("button").forEach((button) => {
-    const active = button.dataset.theme === value;
+    const active = normalizeTheme(button.dataset.theme) === value;
     button.classList.toggle("btn-primary", active);
     button.setAttribute("aria-checked", String(active));
   });
@@ -674,13 +794,11 @@ function initTheme() {
   control?.querySelectorAll("button").forEach((button) => {
     button.addEventListener("click", () => {
       const value = button.dataset.theme;
-      localStorage.setItem("wpfy-panel-theme", value);
-      applyTheme(value);
-      sync(value);
+      sync(setThemePreference(value));
     });
   });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    if ((localStorage.getItem("wpfy-panel-theme") || "auto") === "auto") applyTheme("auto");
+    if (normalizeTheme(localStorage.getItem("wpfy-panel-theme") || "system") === "system") applyTheme("system");
   });
 }
 
@@ -701,7 +819,6 @@ const NAV_LINKS = [
   // promising alerts that do not exist is the same lie the old wizard's fake
   // steps told.
   { href: "/admin/mail", label: "SMTP", icon: "mail", admin: true },
-  { href: "/admin/basic-auth", label: "Basic auth", icon: "key", admin: true },
   { href: "/admin/settings", label: "Settings", icon: "settings", admin: true },
   { href: "/admin/instance", label: "Instance", icon: "info-circle", admin: true },
 ];
@@ -709,12 +826,22 @@ const NAV_LINKS = [
 function renderNav() {
   const nav = $("nav-primary");
   if (!nav) return;
-  nav.replaceChildren(...NAV_LINKS
-    .filter((link) => !link.admin || session.isAdmin)
-    .map((link) => el("li", { class: "nav-item", dataset: { navHref: link.href } },
-      el("a", { class: "nav-link", href: link.href, dataset: { route: "true" } },
-        el("span", { class: "nav-link-icon d-md-none d-lg-inline-block" }, icon(link.icon)),
-        el("span", { class: "nav-link-title", text: link.label })))));
+  const items = [];
+  let adminLabelAdded = false;
+  NAV_LINKS.filter((link) => !link.admin || session.isAdmin).forEach((link) => {
+    if (link.admin && !adminLabelAdded) {
+      items.push(el("li", { class: "wpfy-nav-section", text: "ADMIN", "aria-hidden": "true" }));
+      adminLabelAdded = true;
+    }
+    items.push(el("li", {
+      class: `nav-item${link.admin ? " wpfy-admin-nav" : ""}`,
+      dataset: { navHref: link.href },
+    },
+    el("a", { class: "nav-link", href: link.href, dataset: { route: "true" } },
+      icon(link.icon),
+      el("span", { class: "nav-link-title", text: link.label }))));
+  });
+  nav.replaceChildren(...items);
   markActiveNav(location.pathname);
 }
 
@@ -724,6 +851,7 @@ function markActiveNav(path) {
     const active = href === path
       || (href === "/dashboard" && path === "/")
       || (href === "/sites" && path.startsWith("/site/"))
+      || (href === "/events" && path.startsWith("/admin/jobs/"))
       || (href !== "/dashboard" && path.startsWith(`${href}/`));
     item.classList.toggle("active", active);
     const link = item.querySelector("a");
@@ -732,17 +860,29 @@ function markActiveNav(path) {
   });
 }
 
-/** Set the page header. Pages call this through `ctx.header`. */
-export function setPageHeader({ title = "", subtitle = "", breadcrumb = [], actions = [], icon: glyph = "" } = {}) {
+/**
+ * Set the page header. Pages call this through `ctx.header`.
+ *
+ * The Pen page header is title + subtitle plus an optional right-aligned
+ * action slot — no in-page breadcrumb row and no icon glyph above the H1.
+ * `breadcrumb` is still accepted (every page passes one) but it renders only
+ * into the topbar trail, which is where the Pen puts context. `icon` is
+ * accepted and ignored for the same reason.
+ */
+/* `hidden` is for screens whose own hero is the header (the Pen's site screens).
+   The title still feeds the topbar trail and the browser title. */
+export function setPageHeader({ title = "", subtitle = "", breadcrumb = [], actions = [], hidden = false, icon: _glyph = "" } = {}) {
+  // Inline, not `hidden`: `.wpfy-page-header` sets `display:flex`, which wins over
+  // the UA rule for the attribute.
+  $("page-header").style.display = hidden ? "none" : "";
   $("page-title").textContent = title;
-  // Decorative: the title already names the page, so the icon carries no label
-  // of its own and `icon()` marks it aria-hidden.
-  if (glyph) $("page-title").prepend(icon(glyph, "icon page-title-icon"));
   $("page-subtitle").textContent = subtitle;
+  $("topbar-context").textContent = title || "WPFY";
+  const trail = breadcrumb.map(([, label]) => label).filter(Boolean);
+  $("topbar-breadcrumb").textContent = trail.length
+    ? `WPFY / ${trail.join(" / ")}`
+    : "WPFY / operator console";
   document.title = title ? `${title} · wpfy panel` : "wpfy panel";
-  $("page-breadcrumb").replaceChildren(...breadcrumb.map(([href, label], index) =>
-    el("li", { class: `breadcrumb-item${index === breadcrumb.length - 1 ? " active" : ""}` },
-      href ? el("a", { href, dataset: { route: "true" }, text: label }) : label)));
   $("page-actions").replaceChildren(...actions);
 }
 
@@ -750,14 +890,18 @@ export function setPageHeader({ title = "", subtitle = "", breadcrumb = [], acti
 
 function applyPrincipal() {
   const name = principal ? principal.username : "run token";
+  const role = principal ? principal.role : "temporary access";
+  // The Pen's topbar chip carries the role; the username is the chip's
+  // accessible name and the rail's account line.
   $("account-name").textContent = name;
-  $("account-role").textContent = principal ? principal.role : "temporary access";
-  $("account-avatar").textContent = name.slice(0, 2).toUpperCase();
-  $("foot-principal").textContent = principal
-    ? `wpfy panel · signed in as ${principal.username}`
-    : "wpfy panel";
+  $("account-role").textContent = role;
+  $("chip-account").setAttribute("aria-label", `Account menu for ${name}`);
+  $("sidebar-account-name").textContent = name;
+  $("sidebar-account-role").textContent = role;
   show($("chip-health"), session.isAdmin);
-  show($("chip-jobs"), true);
+  // Jobs are a conditional topbar overlay: hidden until something is running.
+  show($("chip-jobs"), false);
+  show($("topbar-new-site"), session.isAdmin);
   renderNav();
 }
 
@@ -768,8 +912,9 @@ async function refreshHealthChip() {
     const services = data.services || [];
     const degraded = services.filter(
       (service) => !isServiceHealthy(service.status) && !isServiceUnknown(service.status));
-    const status = $("chip-health-status");
-    status.className = `status status-${degraded.length === 0 ? "green" : degraded.length === services.length ? "red" : "yellow"}`;
+    const chip = $("chip-health");
+    chip.classList.toggle("is-degraded", degraded.length > 0 && degraded.length < services.length);
+    chip.classList.toggle("is-down", services.length > 0 && degraded.length === services.length);
     $("chip-health-text").textContent = degraded.length === 0 ? "Healthy" : `${degraded.length} degraded`;
     $("chip-health").title = services.map((service) => `${service.name}: ${service.status}`).join(", ");
     show($("degraded-banner"), degraded.length > 0);
@@ -781,7 +926,7 @@ async function refreshHealthChip() {
     // A failed probe is unknown health, not good health — say so rather than
     // leaving the last reading on screen.
     $("chip-health-text").textContent = "unknown";
-    $("chip-health-status").className = "status status-secondary";
+    $("chip-health").classList.remove("is-degraded", "is-down");
   }
 }
 
@@ -839,7 +984,10 @@ async function refreshJobsChip() {
     const data = await api("/api/jobs");
     const jobs = (data.jobs || []).slice().sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
     const active = jobs.filter((job) => job.state === "running" || job.state === "pending").length;
-    $("chip-jobs-text").textContent = active === 0 ? "0 jobs" : `${active} job${active === 1 ? "" : "s"}`;
+    // The Pen has no idle jobs chip: the overlay appears only while something
+    // is running, and the durable record is Events.
+    $("chip-jobs-text").textContent = `${active} job${active === 1 ? "" : "s"}`;
+    show($("chip-jobs"), active > 0);
     show($("chip-jobs-spinner"), active > 0);
     renderJobsMenu(jobs.slice(0, 8));
     // Only poll while something is actually running. A completed job emits its
@@ -847,7 +995,7 @@ async function refreshJobsChip() {
     clearTimeout(jobsPollTimer);
     if (active > 0) jobsPollTimer = setTimeout(refreshJobsChip, 2000);
   } catch (error) {
-    $("chip-jobs-text").textContent = "–";
+    show($("chip-jobs"), false);
     show($("chip-jobs-spinner"), false);
     renderJobsMenu([]);
   }
@@ -892,18 +1040,24 @@ async function refreshUpdateIndicator() {
 }
 
 async function refreshVersionChip() {
-  // Site managers get 403 from system-scoped /api/overview, so the identity
-  // payload (/api/auth/me) carries the version for them; the overview fetch
-  // stays for everyone because the dashboard reuses its payload.
-  const identityVersion = principal?.version || "";
-  if (identityVersion) $("chip-version").textContent = `wpfy ${identityVersion}`;
+  // The Pen shell shows no version strip, so the version is carried only by the
+  // Instance page. This still runs at boot because the dashboard reuses the
+  // /api/overview payload and the rail's server card comes from it.
   try {
     const data = await api("/api/overview");
     lastOverview = data;
-    if (!identityVersion) $("chip-version").textContent = `wpfy ${data.version}`;
+    const sitesText = $("chip-sites-text");
+    if (sitesText) {
+      const siteCount = Number(data.site_count || 0);
+      sitesText.textContent = `${siteCount} site${siteCount === 1 ? "" : "s"}`;
+    }
+    $("sidebar-server-name").textContent = data.public_ip || "wpfy instance";
+    $("sidebar-server-state").textContent = data.warnings ? `${data.warnings} warning${data.warnings === 1 ? "" : "s"}` : "healthy";
+    $("sidebar-server-state").closest(".wpfy-server-state")?.classList.toggle("is-warning", Boolean(data.warnings));
   } catch (error) {
     lastOverview = null;
-    if (!identityVersion) $("chip-version").textContent = "wpfy";
+    $("sidebar-server-state").textContent = "status unknown";
+    $("sidebar-server-state").closest(".wpfy-server-state")?.classList.add("is-warning");
   }
 }
 
@@ -1003,6 +1157,25 @@ const ROUTES = [
   { pattern: /^\/account\/security$/, page: "account-security" },
 ];
 
+const PAGE_CLASS_NAMES = {
+  dashboard: "wpfy-page--dashboard",
+  sites: "wpfy-page--sites",
+  "site-create": "wpfy-page--create-site",
+  "site-detail": "wpfy-page--site",
+  events: "wpfy-page--events",
+  "job-detail": "wpfy-page--operation-detail",
+  account: "wpfy-page--account",
+  "account-security": "wpfy-page--account-security",
+  users: "wpfy-page--users",
+  services: "wpfy-page--services",
+  "remote-backup": "wpfy-page--remote-backup",
+  firewall: "wpfy-page--firewall",
+  notifications: "wpfy-page--smtp",
+  settings: "wpfy-page--settings",
+  instance: "wpfy-page--instance",
+  "basic-auth": "wpfy-page--basic-auth",
+};
+
 const CLIENT_ROUTE_PREFIXES = ["/dashboard", "/sites", "/site/", "/events", "/account/", "/admin/"];
 
 let pageAbort = null;
@@ -1035,6 +1208,9 @@ async function handleRoute(path) {
   teardownPage();
   dismissOneTime();          // one-time credentials never survive a navigation
   markActiveNav(path);
+  const mount = $("page");
+  mount.className = "wpfy-page";
+  delete mount.dataset.page;
 
   const route = ROUTES.find((candidate) => candidate.pattern.test(path));
   if (!route) {
@@ -1051,6 +1227,9 @@ async function handleRoute(path) {
                   el("a", { class: "btn", href: "/dashboard", dataset: { route: "true" }, text: "Return to dashboard" }));
     return;
   }
+  const pageClass = PAGE_CLASS_NAMES[route.page];
+  if (pageClass) mount.classList.add(pageClass);
+  mount.dataset.page = route.page;
 
   const match = route.pattern.exec(path);
   const params = {};
@@ -1059,7 +1238,7 @@ async function handleRoute(path) {
     if (value !== undefined) params[name] = decodeURIComponent(value);
   });
 
-  // Old site-tab paths redirect into the five-tab IA rather than 404.
+  // Old site-tab paths redirect into the current site-tab IA rather than 404.
   if (route.page === "site-detail") {
     const tab = params.tab || "overview";
     if (!SITE_TABS.includes(tab)) {
@@ -1083,7 +1262,6 @@ async function handleRoute(path) {
   }
 
   pageAbort = new AbortController();
-  const mount = $("page");
   mount.replaceChildren();
   const ctx = {
     params,
@@ -1121,9 +1299,8 @@ function wireRouter() {
     if (!isClientRoute(href)) return;
     event.preventDefault();
     navigate(href).catch((error) => toast(error.message || "Unable to navigate.", true));
-    // Close the mobile sidebar; on desktop the collapse is not active.
-    const menu = $("sidebar-menu");
-    if (menu?.classList.contains("show")) tabler().Collapse.getOrCreateInstance(menu).hide();
+    // Navigation from the off-canvas rail restores the workspace immediately.
+    closeRail();
   });
 
   window.addEventListener("popstate", () => {
@@ -1457,6 +1634,7 @@ async function boot() {
 
 wireShell();
 wireRouter();
+wireLocalComponents();
 initTheme();
 // Before the token read, which rewrites the address bar and would drop it.
 setupSecret = readSetupSecretFromHash();

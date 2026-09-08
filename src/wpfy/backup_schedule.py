@@ -3,14 +3,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
+import shlex
 
 from . import systemd
+from .settings import current_paths
 from .site_runtime import RuntimeResult
 
 
 SERVICE_NAME = "wpfy-backup.service"
 TIMER_NAME = "wpfy-backup.timer"
 VALID_WEEKDAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+SCHEDULED_RUNNER_MODULE = "wpfy.scheduled_backup_runner"
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +25,15 @@ class BackupSchedule:
     destination_dir: str | None = None
     upload_s3: bool = False
     weekday: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduleRead:
+    """Read-only view of the installed backup schedule."""
+    configured: bool
+    schedule: BackupSchedule | None = None
+    panel_managed: bool = False
+    error: str | None = None
 
 
 def service_path() -> Path:
@@ -51,11 +64,38 @@ def validate_weekday(value: str) -> bool:
     return value in VALID_WEEKDAYS
 
 
-def install_schedule(schedule: BackupSchedule) -> RuntimeResult:
+def fresh_schedule() -> BackupSchedule:
+    """Return the panel's initial schedule without changing CLI defaults."""
+    return BackupSchedule(cadence="daily", time="22:00")
+
+
+def read_schedule() -> ScheduleRead:
+    """Read the existing systemd units without installing or changing them."""
+    service = service_path()
+    timer = timer_path()
+    configured = service.exists() or timer.exists()
+    if not configured:
+        return ScheduleRead(configured=False)
+    if not service.exists() or not timer.exists():
+        return ScheduleRead(configured=True, error="backup schedule is incomplete")
+    try:
+        parsed = _parse_schedule_units(
+            service.read_text(encoding="utf-8"),
+            timer.read_text(encoding="utf-8"),
+        )
+    except OSError:
+        return ScheduleRead(configured=True, error="backup schedule units could not be read")
+    if parsed is None:
+        return ScheduleRead(configured=True, error="schedule units could not be parsed")
+    schedule, panel_managed = parsed
+    return ScheduleRead(configured=True, schedule=schedule, panel_managed=panel_managed)
+
+
+def install_schedule(schedule: BackupSchedule, *, panel_managed: bool = False) -> RuntimeResult:
     """Install systemd timer and service for backup schedule."""
     return systemd.install_units(
         {
-            service_path(): _service_content(schedule),
+            service_path(): _service_content(schedule, panel_managed=panel_managed),
             timer_path(): _timer_content(schedule),
         },
         [TIMER_NAME],
@@ -79,12 +119,20 @@ def schedule_status() -> RuntimeResult:
     return RuntimeResult(0, f"schedule: configured at {timer_path()}", ran=True)
 
 
-def _service_content(schedule: BackupSchedule) -> str:
-    command = ["/usr/local/bin/wpfy", "backup", "all"]
-    if schedule.destination_dir:
-        command.extend(["--path", schedule.destination_dir])
-    if schedule.upload_s3:
-        command.append("--s3")
+def _service_content(schedule: BackupSchedule, *, panel_managed: bool = False) -> str:
+    if panel_managed:
+        python = str(Path(current_paths().current_link) / "venv" / "bin" / "python")
+        command = [python, "-m", SCHEDULED_RUNNER_MODULE]
+        if schedule.destination_dir:
+            command.extend(["--destination-dir", schedule.destination_dir])
+        if schedule.upload_s3:
+            command.append("--upload-s3")
+    else:
+        command = ["/usr/local/bin/wpfy", "backup", "all"]
+        if schedule.destination_dir:
+            command.extend(["--path", schedule.destination_dir])
+        if schedule.upload_s3:
+            command.append("--s3")
     return "\n".join([
         "[Unit]",
         "Description=wpfy backup all managed sites",
@@ -121,3 +169,85 @@ def _schedule_message(schedule: BackupSchedule) -> str:
     if schedule.cadence == "weekly":
         return f"schedule: enabled weekly on {schedule.weekday} at {schedule.time}"
     return f"schedule: enabled daily at {schedule.time}"
+
+
+def _parse_schedule_units(service_content: str, timer_content: str) -> tuple[BackupSchedule, bool] | None:
+    service = _parse_service(service_content)
+    timer = _parse_timer(timer_content)
+    if service is None or timer is None:
+        return None
+    cadence, time, weekday = timer
+    destination_dir, upload_s3, panel_managed = service
+    return BackupSchedule(cadence, time, destination_dir, upload_s3, weekday), panel_managed
+
+
+def _parse_service(content: str) -> tuple[str | None, bool, bool] | None:
+    command_line = _unit_value(content, "ExecStart")
+    if command_line is None:
+        return None
+    try:
+        command = shlex.split(command_line)
+    except ValueError:
+        return None
+    if len(command) >= 3 and command[1:3] == ["-m", SCHEDULED_RUNNER_MODULE] and Path(command[0]).name == "python":
+        destination_dir: str | None = None
+        upload_s3 = False
+        index = 3
+        while index < len(command):
+            argument = command[index]
+            if argument == "--upload-s3" and not upload_s3:
+                upload_s3 = True
+                index += 1
+                continue
+            if argument == "--destination-dir" and destination_dir is None and index + 1 < len(command):
+                destination_dir = command[index + 1]
+                index += 2
+                continue
+            return None
+        return destination_dir, upload_s3, True
+    if len(command) < 3 or Path(command[0]).name != "wpfy" or command[1:3] != ["backup", "all"]:
+        return None
+    destination_dir: str | None = None
+    upload_s3 = False
+    index = 3
+    while index < len(command):
+        argument = command[index]
+        if argument == "--s3" and not upload_s3:
+            upload_s3 = True
+            index += 1
+            continue
+        if argument == "--path" and destination_dir is None and index + 1 < len(command):
+            destination_dir = command[index + 1]
+            index += 2
+            continue
+        if argument.startswith("--path=") and destination_dir is None:
+            destination_dir = argument.removeprefix("--path=")
+            if destination_dir:
+                index += 1
+                continue
+        return None
+    return destination_dir, upload_s3, False
+
+
+def _parse_timer(content: str) -> tuple[str, str, str | None] | None:
+    calendar = _unit_value(content, "OnCalendar")
+    if calendar is None:
+        return None
+    daily = re.fullmatch(r"\*-\*-\*\s+(\d{2}:\d{2})(?::\d{2})?", calendar)
+    if daily and validate_time(daily.group(1)):
+        return "daily", daily.group(1), None
+    weekly = re.fullmatch(r"([A-Za-z]{3})\s+\*-\*-\*\s+(\d{2}:\d{2})(?::\d{2})?", calendar)
+    if weekly:
+        weekday = weekly.group(1).lower()
+        if validate_weekday(weekday) and validate_time(weekly.group(2)):
+            return "weekly", weekly.group(2), weekday
+    return None
+
+
+def _unit_value(content: str, name: str) -> str | None:
+    prefix = f"{name}="
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if line.startswith(prefix):
+            return line.removeprefix(prefix).strip()
+    return None

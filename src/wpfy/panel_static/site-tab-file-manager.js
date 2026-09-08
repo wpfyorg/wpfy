@@ -1,8 +1,10 @@
 import { renderFileBrowser } from "./site-file-browser.js";
 
-/** File Manager tab: the per-site file browser is the whole tab. The browser
- *  itself (listing, upload, edit, delete) lives in site-file-browser.js and is
- *  shared; this module only adapts it to the tab contract (`render`). */
-export async function render(ctx, domain) {
-  renderFileBrowser(ctx, domain, ctx.mount);
+/** The per-site browser owns file mutations and its path safety checks. This
+ * adapter supplies the site-scoped framing without duplicating that API: the
+ * files endpoint is rooted at the site's `app` directory, so the toolbar path
+ * is built from the persisted install root. */
+export async function render(ctx, domain, site) {
+  const root = site?.path ? `${site.path}/app` : "";
+  renderFileBrowser(ctx, domain, ctx.mount, root);
 }

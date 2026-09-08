@@ -1,289 +1,556 @@
-/* wpfy panel — the only stylesheet the panel authors.
+/* WPFY panel — first-party no-build component system derived from the final Pen.
  *
- * Tabler ships the component layer (see tabler.PROVENANCE.md). This file does
- * four things and nothing else:
- *   1. remaps Tabler's semantic custom properties onto the wpfy brand,
- *   2. keeps the theme tokens the canvas metric charts read at paint time,
- *   3. holds the handful of rules Tabler has no component for,
- *   4. corrects contrast/motion defects in Tabler's own component defaults
- *      (docs/audit/panel-design-audit-2026-08-21.md) that a brand remap alone
- *      does not cover.
+ * Every measurement below comes from the Pen's own HTML/CSS export
+ * (`Screen / Dashboard`, `Screen / Sites`, `Screen / Events`,
+ * `Screen / Site / Overview`, `Component / Panel Sidebar`,
+ * `Component / Panel Topbar`), not from taste.
  *
- * The panel CSP is `default-src 'self'` and blocks inline `style=` attributes,
- * so anything positional belongs here as a class, never on the element.
+ * The Pen is a small-type design: body copy is 9px, section titles 12px,
+ * page titles 24px. Those sizes are named as tokens in the `--wpfy-fs-*`
+ * block so the whole scale can be moved in one edit without hunting through
+ * component rules.
+ *
+ * Class reference for page modules: see PRIMITIVES.md.
  */
+:root{
+  color-scheme:light;
+  --wpfy-canvas:#F7F9FC;
+  --wpfy-surface:#FFFFFF;
+  --wpfy-surface-raised:#EEF3FA;
+  --wpfy-band:#F6F8FC;
+  --wpfy-field:#FBFCFE;
+  --wpfy-ink:#111827;
+  --wpfy-muted:#5F6B7A;
+  --wpfy-dim:#7B879A;
+  --wpfy-cobalt:#2563EB;
+  --wpfy-cobalt-strong:#1D4ED8;
+  --wpfy-blue-soft:#EEF4FF;
+  --wpfy-rail:#0F172A;
+  --wpfy-rail-surface:#111827;
+  --wpfy-rail-border:#334155;
+  --wpfy-rail-ink:#D8E0EC;
+  --wpfy-rail-dim:#A8B3C7;
+  --wpfy-rail-label:#64748B;
+  --wpfy-rail-active:#1E3A8A;
+  --wpfy-border:#DCE4EF;
+  --wpfy-coral:#FB7185;
+  --wpfy-ok:#16A34A;
+  --wpfy-ok-ink:#166534;
+  --wpfy-warn:#B45309;
+  --wpfy-danger:#DC2626;
 
-:root {
-  /* wpfy brand */
-  --wpfy-deep-green: #003c33;
-  --wpfy-action-blue: #1863dc;
-  --wpfy-coral: #ff7759;
+  /* Pen type scale */
+  --wpfy-fs-micro:8px;      /* uppercase labels, table headers, chip labels */
+  --wpfy-fs-body:9px;       /* table cells, field values, meta lines */
+  --wpfy-fs-subtitle:10px;  /* page subtitle, admin rail labels */
+  --wpfy-fs-nav:11px;       /* primary rail labels */
+  --wpfy-fs-title:12px;     /* section card titles, topbar context */
+  --wpfy-fs-metric:23px;    /* page-level metric value */
+  --wpfy-fs-metric-site:14px; /* site-level metric value */
+  --wpfy-fs-h1:24px;        /* page title */
 
-  /* Tabler accents remapped onto it. Neutrals, surfaces and typography stay
-     Tabler's — the decision was brand accents over a Tabler base, not a
-     wholesale repaint. */
-  --tblr-primary: var(--wpfy-action-blue);
-  --tblr-primary-rgb: 24, 99, 220;
-  --tblr-link-color: var(--wpfy-action-blue);
-  --tblr-link-hover-color: #1250b4;
-  --tblr-brand: var(--wpfy-deep-green);
-
-  /* Read by the canvas metric charts, which cannot use Tabler classes. */
-  --chart-ok: #1f8a4c;
-  --chart-alert: #b30000;
-  --chart-grid: rgba(0, 0, 0, 0.08);
-  --chart-text: #616161;
+  --wpfy-sidebar-width:232px;
+  --wpfy-topbar-height:72px;
+  --wpfy-access-rail-width:510px;
+  --wpfy-access-card-width:470px;
+  --wpfy-access-canvas:#F7F9FC;
+  --wpfy-access-surface:#FFFFFF;
+  --wpfy-access-rail:#0F172A;
+  --wpfy-access-ink:#111827;
+  --wpfy-access-muted:#5F6B7A;
+  --wpfy-access-copy:#CBD5E1;
+  --wpfy-access-facts:#7B879A;
+  --wpfy-access-border:#DCE4EF;
+  --wpfy-access-field:#FBFCFE;
+  --wpfy-access-action:#2563EB;
+  --wpfy-radius-sm:9px;
+  --wpfy-radius-md:10px;
+  --wpfy-radius-lg:14px;
+  --wpfy-shadow:0 10px 30px rgba(15,23,42,.06);
+  --chart-ok:#16A34A;
+  --chart-alert:#FB7185;
+  --chart-grid:#DCE4EF;
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 }
-
-:root[data-bs-theme="dark"] {
-  --wpfy-deep-green: #5bc2a3;
-  --tblr-primary: #60a5fa;
-  --tblr-primary-rgb: 96, 165, 250;
-  --tblr-link-color: #60a5fa;
-  --tblr-link-hover-color: #93c5fd;
-  --chart-ok: #4ade80;
-  --chart-alert: #ff6b5a;
-  --chart-grid: rgba(255, 255, 255, 0.12);
-  --chart-text: #a0a0b0;
-
-  /* [P1-1] #60a5fa is a good dark accent (5.77:1 as link text on the page
-     background) but Tabler's own --tblr-primary-fg stays near-white, so every
-     filled .btn-primary read 2.43:1. Dark ink on the light accent measures
-     6.99:1. WCAG 1.4.3 needs 4.5:1. */
-  --tblr-primary-fg: #111827;
-
-  /* [P1-3] .btn-outline-danger measured 3.15:1 (rgb(214,57,57) on the
-     rgb(31,41,55) card) — below the 4.5:1 WCAG 1.4.3 floor. Lightening
-     --tblr-danger clears both the label and the border (both read this same
-     token): 5.31:1 on the card, 6.41:1 on the page. The filled/hover states
-     of .btn-danger and .btn-outline-danger swap to this same fill, so
-     --tblr-danger-fg moves to dark ink too (6.41:1) — the near-white default
-     would drop to ~2.65:1 against the lighter fill. */
-  --tblr-danger: #f87171;
-  --tblr-danger-rgb: 248, 113, 113;
-  --tblr-danger-fg: #111827;
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --wpfy-canvas:#0B1220;
+  --wpfy-surface:#111827;
+  --wpfy-surface-raised:#172033;
+  --wpfy-band:#0F1A2C;
+  --wpfy-field:#0F1A2C;
+  --wpfy-ink:#F8FAFC;
+  --wpfy-muted:#A8B3C7;
+  --wpfy-dim:#7F8DA6;
+  --wpfy-blue-soft:#172554;
+  --wpfy-border:#273449;
+  --wpfy-ok-ink:#4ADE80;
+  --wpfy-shadow:0 12px 34px rgba(0,0,0,.22);
+  --wpfy-access-canvas:#0B1220;
+  --wpfy-access-surface:#111827;
+  --wpfy-access-rail:#0F172A;
+  --wpfy-access-ink:#F8FAFC;
+  --wpfy-access-muted:#A8B3C7;
+  --wpfy-access-copy:#A8B3C7;
+  --wpfy-access-facts:#7F8DA6;
+  --wpfy-access-border:#273449;
+  --wpfy-access-field:#111827;
+  --wpfy-access-action:#2563EB;
+  --chart-ok:#4ADE80;
+  --chart-alert:#FDA4AF;
+  --chart-grid:#334155;
 }
-
-/* Light-mode .btn-danger ("Delete site", "Run against live site") measures
-   4.46:1 against its near-white label — a hair under the 4.5:1 floor, on the
-   two most destructive controls in the panel. Darkening the fill one step
-   clears it at 5.22:1. Dark mode is handled by the block above. */
-:root[data-bs-theme="light"] {
-  --tblr-danger: #c92a2a;
-  --tblr-danger-rgb: 201, 42, 42;
-}
-
-.navbar-brand {
-  color: var(--tblr-brand);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-/* The TOTP QR canvas is drawn at a fixed pixel size by qrcode.min.js; give it
-   a reserved box so the setup card does not jump when the code arrives. */
-.setup-qr {
-  width: 220px;
-  height: 220px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--tblr-bg-surface);
-  border: 1px solid var(--tblr-border-color);
-  border-radius: var(--tblr-border-radius);
-}
-
-.setup-qr img,
-.setup-qr canvas {
-  max-width: 100%;
-  height: auto;
-}
-
-/* Setup step rail: Tabler draws .steps with a left rule and inset that suit a
-   nested list, not the standalone counter rail above the setup card — drop
-   them and centre the rail under the card title. */
-.steps {
-  border-left: 0;
-  margin-left: 0;
-  padding-left: 0;
-  margin-bottom: 1.5rem;
-  justify-content: center;
-}
-
-/* Metric charts: the canvas is sized by its container, so it needs a height. */
-.chart-canvas {
-  width: 100%;
-  height: 180px;
-  display: block;
-}
-
-/* A dry-run preview says what *would* change. Rendering those rows in the
-   pass/fail vocabulary tells the operator it already happened, so the plan
-   badge is deliberately neutral — never green, never red. */
-.check-plan {
-  background: var(--tblr-azure-lt);
-  color: var(--tblr-azure);
-}
-
-/* The operations popover holds a step line per job; without a width it
-   stretches to the longest step string and runs off the viewport. */
-.jobs-menu {
-  width: 22rem;
-  max-width: calc(100vw - 2rem);
-}
-
-/* Long single-line values (paths, commands, log lines) scroll rather than
-   stretching the card past the viewport. */
-.scroll-x {
-  overflow-x: auto;
-}
-
-.log-output {
-  max-height: 24rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-/* Page-title glyph. Sized to the title's own line so it reads as part of the
-   heading rather than a badge stuck beside it, and dimmed a step so the words
-   stay the thing you read first. */
-.page-title-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-  margin-right: .5rem;
-  vertical-align: -.2rem;
-  color: var(--tblr-secondary);
-}
-
-/* ---------------------------------------------------------------------
- * Accessibility + motion corrections (docs/audit/panel-design-audit-2026-08-21.md)
- * The dark primary/danger token fixes for buttons live in the
- * :root[data-bs-theme="dark"] block above, next to the tokens they patch.
- * Everything below needs its own selector rather than a token swap.
- * --------------------------------------------------------------------- */
-
-/* [P1-2] Tabler's shared focus ring — .nav-link, .form-control, .form-select,
-   .form-check-input all box-shadow the same rgba(var(--tblr-primary-rgb),.25)
-   0 0 0 4px. At 25% alpha that composites to 1.57:1 on the rgb(31,41,55) card
-   in dark mode — below the 3:1 WCAG 1.4.11 floor (full opacity is 5.77:1).
-   These elements sit on the page/card surface, so a plain alpha bump is
-   enough — bumping to 1 is strictly higher contrast than .25 in both themes,
-   so light mode (already passing) cannot regress. */
-.nav-link:focus-visible,
-.form-control:focus,
-.form-select:focus,
-.form-check-input:focus {
-  box-shadow: 0 0 0 .25rem rgba(var(--tblr-primary-rgb), 1);
-}
-
-/* .btn:focus-visible cannot use the same trick: its ring sits on the
-   button's own fill, not the page/card, so a primary-blue ring on a filled
-   primary button in dark mode would be the same colour as the button
-   (1:1 — invisible) regardless of alpha. outline-offset moves the ring
-   outside the button, onto the surrounding page/card, where full-opacity
-   primary blue is the same 5.77:1+ as above — for every button variant,
-   filled or outline, in both themes. */
-:root {
-  --tblr-btn-focus-box-shadow: none;
-}
-
-.btn:focus-visible {
-  outline: 3px solid rgba(var(--tblr-primary-rgb), 1);
-  outline-offset: 2px;
-}
-
-/* [P1-4] Inactive .nav-tabs .nav-link inherits --tblr-gray-500 (#6b7280),
-   which measures 3.67:1 on the rgb(17,24,39) dark page — below 4.5:1. Light
-   mode already clears it (4.83:1) so only dark needs a rule. #9ca3af is
-   6.99:1 on the dark page and stays a clearly muted step below the active
-   tab's near-white --tblr-body-color, so the active/inactive distinction
-   the audit asked to preserve is untouched. */
-:root[data-bs-theme="dark"] .nav-tabs .nav-link:not(.active) {
-  color: #9ca3af;
-}
-
-/* [P1-5] Header status chips. Both foregrounds sit on a 10%-alpha tint of
-   their own --tblr-status-color-rgb; overriding `color` alone (not the
-   custom property) keeps that tint background exactly as-is per the audit's
-   instruction and only relights the text.
-     .status-secondary ("N jobs"): 2.74:1 dark / 4.27:1 light — both fail.
-     .status-green ("Healthy"): 2.49:1 light; dark already clears 4.5:1 at
-       the default #2fb344, so dark gets no override. */
-.status-secondary {
-  color: #4b5563;
-}
-:root[data-bs-theme="dark"] .status-secondary {
-  color: #9ca3af;
-}
-.status-green {
-  color: #166534;
-}
-:root[data-bs-theme="dark"] .status-green {
-  color: #2fb344;
-}
-
-/* [P2-3] .nav-tabs (the five site tabs) is a plain flex row and wraps at
-   375px — 75px tall, orphaning "Automation" onto a second line. Same idiom
-   as .scroll-x above: stop wrapping, scroll horizontally instead. */
-.nav-tabs {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-}
-
-/* [P2-4] .card.sticky-bottom (the dirty-form action bar) is
-   `position: sticky; bottom: 0` and permanently covers whatever scrolls
-   beneath it — at 375px it sits over the last card's heading on the site
-   settings page. Bottom padding on the scroll container reserves room for
-   the bar so the last card can clear it. */
-#page {
-  padding-bottom: 6rem;
-}
-
-/* [M1] .nav-link inherits `transition: color .3s, background-color .3s` from
-   Tabler. The sidebar is the highest-frequency surface in the panel; a
-   colour-change budget is 150ms, and 300ms means a theme flip tweens all 11
-   nav items for a third of a second. */
-.nav-link {
-  transition: color .15s ease, background-color .15s ease;
-}
-
-/* [M2] No button anywhere gives press feedback. A subtle scale confirms the
-   click landed — every mutation in this panel is consequential enough to
-   deserve it. Position/scale change is dropped under reduced motion; the
-   existing colour feedback (hover/active background from Tabler) still
-   applies without it.
-
-   The colour properties are restated here because `transition` is a
-   shorthand: declaring transform alone would drop Tabler's own
-   `color, background-color, border-color, box-shadow .15s` and make every
-   button snap on hover instead of easing. */
-.btn {
-  transition: color .15s ease-in-out, background-color .15s ease-in-out,
-              border-color .15s ease-in-out, box-shadow .15s ease-in-out,
-              transform 160ms ease-out;
-}
-.btn:active {
-  transform: scale(.97);
-}
-
-/* Tabler hardcodes .btn-link to a literal rgb(7,124,234) instead of reading
-   --tblr-link-color, so the dark-mode link remap above never reaches it:
-   3.55:1 dark, 4.13:1 light, both under 4.5:1. This is not one stray control
-   — the site file browser renders every filename as a .btn-link, so a whole
-   directory listing sits below the floor. Pointing it back at the token that
-   was always meant to own it gives 5.77:1 dark and 5.39:1 light. */
-.btn-link {
-  color: var(--tblr-link-color);
-}
-.btn-link:hover,
-.btn-link:focus-visible {
-  color: var(--tblr-link-hover-color);
-}
-@media (prefers-reduced-motion: reduce) {
-  .btn {
-    transition: none;
+:root[data-theme="dark"] .wpfy-access-screen{background:var(--wpfy-canvas);color:var(--wpfy-ink)}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme]){
+    color-scheme:dark;
+    --wpfy-canvas:#0B1220;
+    --wpfy-surface:#111827;
+    --wpfy-surface-raised:#172033;
+    --wpfy-band:#0F1A2C;
+    --wpfy-field:#0F1A2C;
+    --wpfy-ink:#F8FAFC;
+    --wpfy-muted:#A8B3C7;
+    --wpfy-dim:#7F8DA6;
+    --wpfy-blue-soft:#172554;
+    --wpfy-border:#273449;
+    --wpfy-ok-ink:#4ADE80;
+    --wpfy-shadow:0 12px 34px rgba(0,0,0,.22);
+    --wpfy-access-canvas:#0B1220;
+    --wpfy-access-surface:#111827;
+    --wpfy-access-rail:#0F172A;
+    --wpfy-access-ink:#F8FAFC;
+    --wpfy-access-muted:#A8B3C7;
+    --wpfy-access-copy:#A8B3C7;
+    --wpfy-access-facts:#7F8DA6;
+    --wpfy-access-border:#273449;
+    --wpfy-access-field:#111827;
+    --wpfy-access-action:#2563EB;
+    --chart-ok:#4ADE80;
+    --chart-alert:#FDA4AF;
+    --chart-grid:#334155;
   }
-  .btn:active {
-    transform: none;
-  }
+  :root:not([data-theme]) .wpfy-access-screen{background:var(--wpfy-canvas);color:var(--wpfy-ink)}
 }
+
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0;background:var(--wpfy-canvas);color:var(--wpfy-ink)}
+body{min-width:320px;font-size:var(--wpfy-fs-body);line-height:1.5;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.55}
+a{color:var(--wpfy-cobalt);text-decoration:none}
+a:hover{text-decoration:none}
+img{display:block;max-width:100%}
+svg{display:block}
+code,pre,.font-monospace{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+code{font-size:.92em}
+h1,h2,h3,h4,p{margin-top:0}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--wpfy-cobalt) 45%,transparent);outline-offset:2px}
+::selection{background:color-mix(in srgb,var(--wpfy-cobalt) 22%,transparent)}
+
+/* Accessibility and visibility */
+.d-none{display:none!important}.d-block{display:block!important}.d-flex{display:flex!important}.d-inline-flex{display:inline-flex!important}
+.visually-hidden{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.visually-hidden-focusable{position:fixed;z-index:200;top:12px;left:12px;transform:translateY(-150%);padding:9px 13px;border-radius:8px;background:var(--wpfy-surface);color:var(--wpfy-ink);box-shadow:var(--wpfy-shadow)}
+.visually-hidden-focusable:focus{transform:none}
+
+/* Access / authentication */
+.wpfy-access-screen{min-height:100dvh;display:grid;grid-template-columns:minmax(360px,var(--wpfy-access-rail-width)) 1fr;background:var(--wpfy-access-canvas);color:var(--wpfy-access-ink)}
+.wpfy-access-rail{position:relative;display:flex;min-height:100dvh;flex-direction:column;gap:24px;padding:54px 52px;overflow:hidden;background:var(--wpfy-access-rail);color:#F8FAFC}
+.wpfy-access-brand{position:relative;z-index:1}
+.wpfy-access-brand img{width:92px;height:auto}
+.wpfy-access-copy{position:relative;z-index:1;display:flex;max-width:100%;flex-direction:column;gap:24px;margin:0}
+.wpfy-access-copy h1{margin:0;font-size:34px;line-height:36px;letter-spacing:0;font-weight:400}
+.wpfy-access-copy>p:last-child{max-width:100%;margin:0;color:var(--wpfy-access-copy);font-size:13px;line-height:19px}
+.wpfy-access-facts{position:relative;z-index:1;display:grid;gap:8px;margin-top:auto;color:var(--wpfy-access-facts);font-size:9px;font-weight:400;letter-spacing:0}
+.wpfy-eyebrow{margin:0;color:var(--wpfy-cobalt);font-size:9px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.wpfy-access-rail .wpfy-eyebrow,.wpfy-access-card-head>.wpfy-eyebrow{display:none}
+.wpfy-access-main{display:grid;min-width:0;min-height:100dvh;place-items:center;padding:0;background:var(--wpfy-access-canvas)}
+.wpfy-access-stack{width:min(100%,var(--wpfy-access-card-width))}
+.wpfy-access-card{width:min(100%,var(--wpfy-access-card-width));margin-inline:auto;padding:28px 30px;border:1px solid var(--wpfy-access-border);border-radius:9px;background:var(--wpfy-access-surface);color:var(--wpfy-access-ink);box-shadow:none}
+.wpfy-access-card-head{display:flex;flex-direction:column;gap:18px;margin-bottom:18px}
+.wpfy-access-card-head h2{margin:0;font-size:23px;line-height:normal;letter-spacing:0;font-weight:400}
+.wpfy-access-card-head p:last-child{margin:0;color:var(--wpfy-access-muted);font-size:11px;line-height:16px}
+.wpfy-form-stack{display:grid;gap:18px}
+.wpfy-steps{display:none;width:min(100%,var(--wpfy-access-card-width));padding:0;margin:0 auto 18px;list-style:none;color:var(--wpfy-dim);font-size:11px;font-weight:650}
+.wpfy-access-screen .form-label{margin-bottom:6px;color:var(--wpfy-access-ink);font-size:9px;font-weight:400}
+.wpfy-access-screen .form-control,.wpfy-access-screen .form-select{min-height:40px;padding:0 12px;border-color:var(--wpfy-access-border);border-radius:5px;background:var(--wpfy-access-field);color:var(--wpfy-access-ink)}
+.wpfy-access-screen .form-check-label{color:var(--wpfy-access-muted);font-size:9px;line-height:13px}
+.wpfy-access-screen .btn-primary{min-height:40px;padding:0 12px;border-color:var(--wpfy-access-action);border-radius:5px;background:var(--wpfy-access-action);font-size:10px;font-weight:400}
+.wpfy-access-screen .btn-primary:hover{border-color:var(--wpfy-access-action);background:var(--wpfy-access-action);color:#fff}
+.wpfy-access-screen .form-hint{margin:0;color:var(--wpfy-access-muted);font-size:9px;line-height:13px}
+.wpfy-steps li{display:flex;align-items:center;gap:7px;min-width:0}
+.wpfy-steps li+li:before{width:34px;height:1px;margin:0 10px;background:var(--wpfy-border);content:""}
+.wpfy-steps span{display:grid;width:22px;height:22px;place-items:center;border:1px solid var(--wpfy-border);border-radius:50%;background:var(--wpfy-surface)}
+.wpfy-steps .active{color:var(--wpfy-cobalt)}
+.wpfy-steps .active span{border-color:var(--wpfy-cobalt);background:var(--wpfy-cobalt);color:#fff}
+.wpfy-qr-panel{display:grid;grid-template-columns:132px 1fr;gap:18px;align-items:center;margin-bottom:20px;padding:16px;border:1px solid var(--wpfy-border);border-radius:12px;background:color-mix(in srgb,var(--wpfy-canvas) 60%,var(--wpfy-surface))}
+.setup-qr{display:grid;min-height:120px;place-items:center;padding:8px;border:1px solid var(--wpfy-border);border-radius:10px;background:#fff}
+.setup-qr canvas,.setup-qr img{max-width:104px!important;height:auto!important}
+
+/* ==========================================================================
+   App shell — Pen `Component / Panel Sidebar` (232x1024) and
+   `Component / Panel Topbar` (1208x72).
+   ========================================================================== */
+.wpfy-app{min-height:100dvh;background:var(--wpfy-canvas)}
+.wpfy-sidebar{position:fixed;z-index:40;inset:0 auto 0 0;width:var(--wpfy-sidebar-width);background:var(--wpfy-rail);color:var(--wpfy-rail-ink)}
+.wpfy-sidebar-inner{display:flex;height:100%;flex-direction:column;gap:18px;padding:24px 18px}
+.wpfy-sidebar-head{display:flex;align-items:center;justify-content:space-between}
+.wpfy-brand{display:flex;align-items:center;gap:8px;color:#fff}
+.wpfy-brand img{width:80px;height:24px;object-fit:contain}
+.wpfy-panel-badge{display:inline-flex;padding:3px 7px;border-radius:8px;background:var(--wpfy-cobalt);color:var(--wpfy-blue-soft);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0}
+.wpfy-rail-toggle{display:none;width:34px;height:34px;place-items:center;border:0;border-radius:8px;background:rgba(255,255,255,.06);color:#fff}
+
+.wpfy-server-card{display:flex;flex-direction:column;gap:5px;line-height:normal;padding:12px;border:1px solid var(--wpfy-rail-border);border-radius:10px;background:var(--wpfy-rail-surface)}
+.wpfy-server-label{color:var(--wpfy-rail-dim);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase}
+.wpfy-server-card strong{overflow:hidden;color:#fff;font-size:var(--wpfy-fs-nav);font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.wpfy-server-state{display:flex;align-items:center;gap:7px;color:#CBD5E1;font-size:var(--wpfy-fs-body);font-weight:400}
+.wpfy-server-dot{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:#10B981}
+.wpfy-server-state.is-warning .wpfy-server-dot{background:#F59E0B}
+
+.wpfy-sidebar-menu{min-height:0;flex:1 1 auto;overflow:auto}
+.wpfy-nav{display:flex;flex-direction:column;gap:0;padding:0;margin:0;list-style:none}
+.wpfy-nav li{list-style:none}
+.wpfy-nav-section{margin:18px 0;line-height:normal;color:var(--wpfy-rail-label);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase}
+.wpfy-nav .nav-item+.nav-item{margin-top:4px}
+.wpfy-nav .wpfy-admin-nav+.wpfy-admin-nav{margin-top:2px}
+.wpfy-nav .nav-link{display:flex;height:34px;align-items:center;gap:9px;padding:0 10px;border-radius:9px;color:var(--wpfy-rail-ink);font-size:var(--wpfy-fs-nav);font-weight:400}
+.wpfy-nav .nav-link .icon{width:15px;height:15px;color:var(--wpfy-rail-dim)}
+.wpfy-nav .nav-link:hover{background:rgba(255,255,255,.055);color:#fff}
+.wpfy-nav .nav-link:hover .icon{color:#fff}
+.wpfy-nav .active>.nav-link{background:var(--wpfy-rail-active);color:#fff}
+.wpfy-nav .active>.nav-link .icon{color:#fff}
+.wpfy-nav .wpfy-admin-nav>.nav-link{height:31px;color:#CBD5E1;font-size:var(--wpfy-fs-subtitle)}
+.wpfy-nav .wpfy-admin-nav>.nav-link .icon{width:14px;height:14px;color:#94A3B8}
+
+/* Pen: plain text on the rail. No card, no border, no avatar. */
+.wpfy-sidebar-account{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px;line-height:normal}
+.wpfy-sidebar-account strong{overflow:hidden;color:#fff;font-size:var(--wpfy-fs-subtitle);font-weight:400;text-overflow:ellipsis;white-space:nowrap}
+.wpfy-sidebar-account span{overflow:hidden;color:var(--wpfy-rail-dim);font-size:var(--wpfy-fs-micro);text-overflow:ellipsis;white-space:nowrap}
+
+.wpfy-workspace{min-height:100dvh;margin-left:var(--wpfy-sidebar-width)}
+.wpfy-topbar{position:sticky;z-index:30;top:0;display:flex;height:var(--wpfy-topbar-height);align-items:center;gap:20px;padding:0 30px;border-bottom:1px solid var(--wpfy-border);background:var(--wpfy-surface)}
+.wpfy-topbar-context{display:flex;min-width:0;flex-direction:column;gap:2px;line-height:normal;margin-right:auto}
+.wpfy-topbar-context strong{overflow:hidden;color:var(--wpfy-ink);font-size:var(--wpfy-fs-title);font-weight:400;text-overflow:ellipsis;white-space:nowrap}
+.wpfy-topbar-context span{overflow:hidden;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);text-overflow:ellipsis;white-space:nowrap}
+.wpfy-topbar-actions{display:flex;align-items:center;gap:8px}
+/* Quiet pill (`5 sites`, `admin`) and soft-blue pill (`Healthy`), Pen height 28. */
+.wpfy-topbar-chip,.wpfy-account-chip{display:inline-flex;height:28px;align-items:center;gap:6px;padding:0 9px;border:1px solid var(--wpfy-border);border-radius:9px;background:var(--wpfy-canvas);color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:400;white-space:nowrap}
+.wpfy-account-chip:hover,a.wpfy-topbar-chip:hover{border-color:color-mix(in srgb,var(--wpfy-cobalt) 32%,var(--wpfy-border));color:var(--wpfy-ink)}
+.wpfy-topbar-chip--health{background:var(--wpfy-blue-soft);color:var(--wpfy-ok-ink)}
+.wpfy-topbar-chip--health .wpfy-chip-state{color:inherit}
+.wpfy-topbar-chip--health.is-degraded{color:var(--wpfy-warn)}
+.wpfy-topbar-chip--health.is-down{color:var(--wpfy-danger)}
+.wpfy-topbar #topbar-new-site{display:inline-flex;height:30px;min-height:30px;align-items:center;gap:6px;padding:0 11px;border:1px solid var(--wpfy-cobalt);border-radius:9px;background:var(--wpfy-cobalt);color:#fff;font-size:var(--wpfy-fs-body);font-weight:400;white-space:nowrap}
+.wpfy-topbar #topbar-new-site:hover{border-color:var(--wpfy-cobalt-strong);background:var(--wpfy-cobalt-strong)}
+.wpfy-topbar #topbar-new-site .icon{width:13px;height:13px}
+/* Conditional overlays: empty and inert while nothing is running. */
+.wpfy-topbar-overlays{position:absolute;top:calc(100% + 8px);right:30px;display:flex;gap:8px;pointer-events:none}
+.wpfy-topbar-overlays:empty{display:none}
+.wpfy-topbar-overlays>.dropdown{pointer-events:auto}
+.wpfy-overlay-trigger{display:inline-flex;height:30px;align-items:center;gap:6px;padding:0 11px;border:1px solid var(--wpfy-border);border-radius:9px;background:var(--wpfy-surface);color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);font-weight:400;box-shadow:var(--wpfy-shadow)}
+
+.wpfy-content-shell{display:flex;width:100%;flex-direction:column;gap:18px;padding:28px 32px 40px}
+/* Pen page header: title + subtitle, optional right-aligned action slot. */
+.wpfy-page-header{display:flex;align-items:flex-end;justify-content:space-between;gap:18px}
+.wpfy-page-title-row{display:contents}
+.wpfy-page-header>div:first-child,.wpfy-page-title-row>div:first-child{display:flex;min-width:0;flex-direction:column;gap:4px}
+.wpfy-page-header h1{margin:0;font-size:var(--wpfy-fs-h1);line-height:1.15;letter-spacing:0;font-weight:600}
+.wpfy-page-header p{max-width:700px;margin:0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-subtitle);line-height:1.5}
+.wpfy-page-header p:empty{display:none}
+#page-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+#page-actions:empty{display:none}
+.wpfy-page{display:flex;min-width:0;flex-direction:column;gap:18px}
+.wpfy-one-time{display:grid;gap:12px;padding:16px 18px;border:1px solid color-mix(in srgb,var(--wpfy-warn) 30%,var(--wpfy-border));border-radius:10px;background:color-mix(in srgb,var(--wpfy-warn) 6%,var(--wpfy-surface))}
+.wpfy-one-time h2{margin:0;font-size:var(--wpfy-fs-title);font-weight:600}
+.wpfy-one-time dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0;font-size:var(--wpfy-fs-body)}
+
+/* ==========================================================================
+   Pen primitives — the layer page modules compose. See PRIMITIVES.md.
+   ========================================================================== */
+
+/* Metric band + metric card. Page level: 88px tall, 23px value.
+   Site level (`--site`): 70px tall, 14px value. */
+.wpfy-metric-band{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.wpfy-metric{display:flex;height:88px;line-height:normal;min-width:0;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-md);background:var(--wpfy-surface)}
+.wpfy-metric-label{color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase}
+.wpfy-metric-value{overflow:hidden;color:var(--wpfy-ink);font-size:var(--wpfy-fs-metric);font-weight:400;line-height:1.1;text-overflow:ellipsis;white-space:nowrap}
+.wpfy-metric-meta{overflow:hidden;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);text-overflow:ellipsis;white-space:nowrap}
+.wpfy-metric-band--site{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.wpfy-metric--site{height:70px;gap:3px;padding:11px 13px;border-radius:var(--wpfy-radius-sm)}
+.wpfy-metric--site .wpfy-metric-value{font-size:var(--wpfy-fs-metric-site)}
+
+/* Section card: title + description + body. */
+.wpfy-section{display:flex;flex-direction:column;gap:11px;line-height:normal;padding:15px 17px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-md);background:var(--wpfy-surface)}
+.wpfy-section--roomy{gap:12px;padding:16px 18px}
+.wpfy-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.wpfy-section-copy{display:flex;min-width:0;flex-direction:column;gap:3px}
+.wpfy-section-title{margin:0;color:var(--wpfy-ink);font-size:var(--wpfy-fs-title);font-weight:600}
+.wpfy-section-desc{margin:0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-body);font-weight:400}
+.wpfy-section-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-left:auto}
+.wpfy-section-body{display:flex;flex-direction:column;gap:11px}
+
+/* Two-column content grid (Dashboard lower row, Site Overview split). */
+.wpfy-two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.wpfy-two-col>*{min-width:0}
+
+/* Table shell: bordered, 9px radius, canvas header band, 40px rows.
+   No total/count footer row — the Pen has none. */
+.wpfy-table-shell{overflow:hidden;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface)}
+.wpfy-table-scroll{width:100%;overflow-x:auto}
+.wpfy-table{width:100%;border-collapse:collapse;color:var(--wpfy-ink);font-size:var(--wpfy-fs-body)}
+.wpfy-table thead th{height:34px;padding:0 10px;border-bottom:1px solid var(--wpfy-border);background:var(--wpfy-band);color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-align:left;text-transform:uppercase;white-space:nowrap}
+.wpfy-table tbody td{height:40px;padding:0 10px;border-bottom:1px solid var(--wpfy-border);color:var(--wpfy-ink);font-weight:400;text-align:left;vertical-align:middle}
+.wpfy-table tbody tr:last-child td{border-bottom:0}
+.wpfy-table td.wpfy-cell-wrap{height:auto;padding-block:9px;white-space:normal}
+.wpfy-table .wpfy-cell-action{text-align:left}
+
+/* Quiet pill filter button with a leading icon (`All states`, `Refresh`). */
+.wpfy-filter{display:inline-flex;height:34px;align-items:center;justify-content:center;gap:7px;padding:0 12px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface);color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);font-weight:400;white-space:nowrap}
+.wpfy-filter:hover{border-color:color-mix(in srgb,var(--wpfy-cobalt) 32%,var(--wpfy-border));background:var(--wpfy-blue-soft)}
+.wpfy-filter .icon{width:13px;height:13px;color:var(--wpfy-muted)}
+.wpfy-filter.is-active{border-color:var(--wpfy-cobalt);background:var(--wpfy-blue-soft);color:var(--wpfy-cobalt)}
+.wpfy-filter-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* A native <select> styled as the same pill, for filters that must stay native. */
+select.wpfy-filter{padding-right:24px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--wpfy-muted) 50%),linear-gradient(135deg,var(--wpfy-muted) 50%,transparent 50%);background-position:calc(100% - 14px) 15px,calc(100% - 10px) 15px;background-repeat:no-repeat;background-size:4px 4px,4px 4px}
+
+/* Search field with a leading magnifier. */
+.wpfy-search{display:flex;height:42px;flex:1 1 0;min-width:0;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface)}
+.wpfy-search:focus-within{border-color:var(--wpfy-cobalt)}
+.wpfy-search .icon{width:14px;height:14px;flex:0 0 auto;color:var(--wpfy-muted)}
+.wpfy-search input{width:100%;min-width:0;padding:0;border:0;background:transparent;color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);outline:0}
+.wpfy-search input::placeholder{color:var(--wpfy-muted)}
+.wpfy-toolbar{display:flex;align-items:stretch;gap:8px}
+
+/* Pills. Status/outcome cells inside tables stay PLAIN TEXT — the Pen puts no
+   pill in a table cell. `wpfy-pill` is for the header badge and the runtime
+   state chip only. */
+.wpfy-pill{display:inline-flex;height:24px;align-items:center;gap:5px;padding:0 8px;border:1px solid var(--wpfy-border);border-radius:8px;background:var(--wpfy-blue-soft);color:var(--wpfy-ok-ink);font-size:var(--wpfy-fs-micro);font-weight:400;white-space:nowrap}
+.wpfy-pill--quiet{background:var(--wpfy-canvas);color:var(--wpfy-muted)}
+.wpfy-pill--warn{background:color-mix(in srgb,var(--wpfy-warn) 10%,var(--wpfy-surface));color:var(--wpfy-warn)}
+.wpfy-pill--danger{background:color-mix(in srgb,var(--wpfy-danger) 9%,var(--wpfy-surface));color:var(--wpfy-danger)}
+
+/* Key/value definition rows (Site facts, Connection details). */
+.wpfy-kv{display:flex;flex-direction:column}
+.wpfy-kv-row{display:flex;height:31px;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--wpfy-border)}
+.wpfy-kv-row:last-child{border-bottom:0}
+.wpfy-kv-row dt,.wpfy-kv-label{margin:0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:400}
+.wpfy-kv-row dd,.wpfy-kv-value{max-width:70%;margin:0;overflow:hidden;color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);font-weight:400;text-align:right;text-overflow:ellipsis;white-space:nowrap}
+
+/* Split row: left group + right control, ruled (Runtime controls). */
+.wpfy-split-row{display:flex;min-height:34px;align-items:center;justify-content:space-between;gap:12px;padding-block:0;border-bottom:1px solid var(--wpfy-border)}
+.wpfy-split-row:last-child{border-bottom:0}
+.wpfy-split-row-left{display:flex;min-width:0;align-items:center;gap:8px;font-size:var(--wpfy-fs-body)}
+
+/* Pill tab bar for site detail: white bordered bar, soft-blue active pill. */
+.wpfy-pill-tabs{display:flex;gap:3px;overflow-x:auto;border-bottom:1px solid var(--wpfy-border)}
+.wpfy-pill-tabs a,.wpfy-pill-tabs button{display:inline-flex;height:31px;flex:0 0 auto;align-items:center;padding:0 10px;border:0;border-radius:9px 9px 0 0;background:transparent;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:400;white-space:nowrap}
+.wpfy-pill-tabs a:hover,.wpfy-pill-tabs button:hover{background:var(--wpfy-band);color:var(--wpfy-ink)}
+.wpfy-pill-tabs .active,.wpfy-pill-tabs a.active,.wpfy-pill-tabs button.active{background:var(--wpfy-blue-soft);color:var(--wpfy-rail)}
+
+/* Empty surface inside a section (Pen: 118px, canvas ground, centred). */
+.wpfy-empty-surface{display:flex;min-height:118px;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px;border-radius:var(--wpfy-radius-sm);background:var(--wpfy-band);text-align:center}
+.wpfy-empty-surface .icon{width:22px;height:22px;color:var(--wpfy-muted)}
+.wpfy-empty-title{color:var(--wpfy-ink);font-size:var(--wpfy-fs-subtitle)}
+.wpfy-empty-copy{color:var(--wpfy-muted);font-size:var(--wpfy-fs-body)}
+
+/* ==========================================================================
+   Legacy primitives kept for route modules that have not been re-skinned yet.
+   Retuned to the Pen scale so an un-migrated page still reads as one system.
+   ========================================================================== */
+
+/* Cards */
+.card{overflow:hidden;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-md);background:var(--wpfy-surface)}
+.card+.card{margin-top:12px}.card-sm{border-radius:9px}.card-md{border-radius:12px}
+.card-header{display:flex;min-height:46px;align-items:center;gap:12px;padding:13px 17px;border-bottom:1px solid var(--wpfy-border)}
+.card-header.d-block{display:block!important}
+.card-body{padding:15px 17px}.card-footer{padding:11px 17px;border-top:1px solid var(--wpfy-border);background:var(--wpfy-band)}
+.card-title{margin:0;font-size:var(--wpfy-fs-title);font-weight:600}.card-actions{margin-left:auto}
+.card-status-top{height:3px}.card-stacked{position:relative}
+.subheader{color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase}
+.empty{display:grid;place-items:center;padding:32px;text-align:center}.empty-title{font-size:var(--wpfy-fs-subtitle);font-weight:600}.empty-subtitle{max-width:48ch;margin-top:5px;color:var(--wpfy-muted)}
+
+/* Forms — Pen field: 40px tall, 9px radius, #FBFCFE ground, 9px label/value. */
+.form-label{display:block;margin-bottom:6px;color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);font-weight:400}
+.form-hint,.form-text{margin:5px 0 0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);line-height:1.5}
+.form-control,.form-select{display:block;width:100%;min-height:40px;padding:0 11px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-field);color:var(--wpfy-ink);font-size:var(--wpfy-fs-body)}
+.form-control:hover,.form-select:hover{border-color:color-mix(in srgb,var(--wpfy-cobalt) 28%,var(--wpfy-border))}
+.form-control:focus,.form-select:focus{border-color:var(--wpfy-cobalt);outline:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--wpfy-cobalt) 13%,transparent)}
+.form-control.is-invalid{border-color:var(--wpfy-danger)}
+textarea.form-control{min-height:100px;padding-block:9px;resize:vertical}.form-select-sm{min-height:32px;padding:0 9px}
+.form-check{display:flex;align-items:flex-start;gap:8px}.form-check-input{width:15px;height:15px;flex:0 0 auto;margin:1px 0 0;accent-color:var(--wpfy-cobalt)}.form-check-label{color:var(--wpfy-muted);font-size:var(--wpfy-fs-body)}.form-switch .form-check-input{width:32px}
+.input-group{display:flex}.input-group>.form-control{min-width:0;border-radius:var(--wpfy-radius-sm) 0 0 var(--wpfy-radius-sm)}.input-group>.btn{border-radius:0 var(--wpfy-radius-sm) var(--wpfy-radius-sm) 0}
+.invalid-feedback{margin-top:4px;color:var(--wpfy-danger);font-size:var(--wpfy-fs-micro)}.form-footer{margin-top:18px}
+
+/* Buttons — Pen: quiet 32px / primary 34px, 9px radius, 9px label. */
+.btn{display:inline-flex;min-height:32px;align-items:center;justify-content:center;gap:6px;padding:0 11px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface);color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);font-weight:400;line-height:1;text-decoration:none;white-space:nowrap;transition:border-color .12s ease,background .12s ease,color .12s ease}
+.btn .icon{width:13px;height:13px}
+.btn:hover{border-color:color-mix(in srgb,var(--wpfy-cobalt) 32%,var(--wpfy-border));background:var(--wpfy-blue-soft);color:var(--wpfy-ink)}
+.btn:disabled,.btn[disabled]{border-color:var(--wpfy-border);background:var(--wpfy-band);color:var(--wpfy-dim)}
+.btn:disabled:hover,.btn[disabled]:hover{border-color:var(--wpfy-border);background:var(--wpfy-band);color:var(--wpfy-dim)}
+.btn-sm{min-height:28px;padding:0 9px;font-size:var(--wpfy-fs-micro)}.btn-icon{width:32px;padding:0}
+.btn-primary{min-height:34px;padding:0 12px;border-color:var(--wpfy-cobalt);background:var(--wpfy-cobalt);color:#fff}.btn-primary:hover{border-color:var(--wpfy-cobalt-strong);background:var(--wpfy-cobalt-strong);color:#fff}
+.btn-danger{border-color:var(--wpfy-danger);background:var(--wpfy-danger);color:#fff}.btn-danger:hover{background:#B91C1C;border-color:#B91C1C;color:#fff}
+.btn-warning{border-color:var(--wpfy-warn);background:var(--wpfy-warn);color:#fff}
+.btn-outline-primary{border-color:var(--wpfy-cobalt);color:var(--wpfy-cobalt)}.btn-outline-danger{border-color:color-mix(in srgb,var(--wpfy-danger) 52%,var(--wpfy-border));color:var(--wpfy-danger)}.btn-outline-warning{border-color:var(--wpfy-warn);color:var(--wpfy-warn)}.btn-outline-secondary{color:var(--wpfy-muted)}
+.btn-link{min-height:auto;padding-inline:0;border:0;background:transparent;color:var(--wpfy-cobalt)}.btn-link:hover{background:transparent;color:var(--wpfy-cobalt-strong)}
+.btn-list{display:flex;flex-wrap:wrap;align-items:center;gap:7px}.btn-group{display:flex}.btn-group>.btn{flex:1;border-radius:0}.btn-group>.btn:first-child{border-radius:var(--wpfy-radius-sm) 0 0 var(--wpfy-radius-sm)}.btn-group>.btn:last-child{border-radius:0 var(--wpfy-radius-sm) var(--wpfy-radius-sm) 0}
+.icon{width:15px;height:15px;flex:0 0 auto;stroke-width:1.8}.icon-lg{width:22px;height:22px}
+
+/* Alerts and status */
+.alert{display:flex;align-items:flex-start;gap:8px;padding:11px 13px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-blue-soft);color:var(--wpfy-ink);font-size:var(--wpfy-fs-body)}.alert-link{margin-left:auto;font-weight:600}.alert-danger{border-color:color-mix(in srgb,var(--wpfy-danger) 30%,var(--wpfy-border));background:color-mix(in srgb,var(--wpfy-danger) 8%,var(--wpfy-surface));color:var(--wpfy-danger)}.alert-warning{border-color:color-mix(in srgb,var(--wpfy-warn) 30%,var(--wpfy-border));background:color-mix(in srgb,var(--wpfy-warn) 8%,var(--wpfy-surface))}.alert-success{border-color:color-mix(in srgb,var(--wpfy-ok) 30%,var(--wpfy-border));background:color-mix(in srgb,var(--wpfy-ok) 8%,var(--wpfy-surface))}.alert-info{background:var(--wpfy-blue-soft)}
+.badge,.status{display:inline-flex;height:24px;align-items:center;gap:5px;padding:0 8px;border-radius:8px;font-size:var(--wpfy-fs-micro);font-weight:400;line-height:1;white-space:nowrap}.status{background:var(--wpfy-blue-soft);color:var(--wpfy-muted)}.status-green{background:var(--wpfy-blue-soft);color:var(--wpfy-ok-ink)}.status-yellow{background:color-mix(in srgb,var(--wpfy-warn) 12%,var(--wpfy-surface));color:var(--wpfy-warn)}.status-red{background:color-mix(in srgb,var(--wpfy-danger) 10%,var(--wpfy-surface));color:var(--wpfy-danger)}.status-dot{width:6px;height:6px;border-radius:50%;background:currentColor}.check-plan{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid var(--wpfy-border);border-radius:999px;background:var(--wpfy-canvas);color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:400;line-height:1}
+.bg-blue-lt{background:var(--wpfy-blue-soft)}.bg-green-lt{background:color-mix(in srgb,var(--wpfy-ok) 12%,var(--wpfy-surface))}.bg-red-lt{background:color-mix(in srgb,var(--wpfy-danger) 10%,var(--wpfy-surface))}.bg-yellow-lt{background:color-mix(in srgb,var(--wpfy-warn) 11%,var(--wpfy-surface))}.bg-secondary-lt{background:color-mix(in srgb,var(--wpfy-muted) 10%,var(--wpfy-surface))}.bg-green{background:var(--wpfy-ok)}.bg-red{background:var(--wpfy-danger)}.bg-yellow{background:var(--wpfy-warn)}
+
+/* Legacy table — same visual contract as .wpfy-table. */
+.table-responsive{width:100%;overflow:auto}
+.table{width:100%;border-collapse:collapse;color:var(--wpfy-ink);font-size:var(--wpfy-fs-body)}
+.table th,.table td{padding:0 10px;border-bottom:1px solid var(--wpfy-border);text-align:left;vertical-align:middle}
+.table th{height:34px;background:var(--wpfy-band);color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase;white-space:nowrap}
+.table td{height:40px}
+.table tbody tr:last-child td{border-bottom:0}.table-vcenter td{vertical-align:middle}.card-table{margin:0}.table-striped tbody tr:nth-child(even){background:color-mix(in srgb,var(--wpfy-canvas) 45%,transparent)}
+
+/* Navigation tabs (legacy underline form; site detail uses .wpfy-pill-tabs) */
+.nav{display:flex;padding:0;margin:0;list-style:none}.nav-tabs{gap:3px;border-bottom:1px solid var(--wpfy-border)}.nav-item{list-style:none}.nav-link{display:inline-flex;align-items:center;gap:7px;color:var(--wpfy-muted)}.nav-tabs .nav-link{height:31px;padding:0 10px;border-radius:9px 9px 0 0;font-size:var(--wpfy-fs-micro)}.nav-tabs .nav-link.active{background:var(--wpfy-blue-soft);color:var(--wpfy-rail)}
+
+/* Menus, modal, toast */
+.dropdown{position:relative}.dropdown-menu{position:absolute;z-index:80;top:calc(100% + 7px);right:auto;display:none;min-width:220px;padding:6px;border:1px solid var(--wpfy-border);border-radius:10px;background:var(--wpfy-surface);box-shadow:0 16px 40px rgba(15,23,42,.15)}.dropdown.is-open>.dropdown-menu{display:block}.dropdown-menu-end{right:0;left:auto}.dropdown-item{display:flex;width:100%;min-height:32px;align-items:center;gap:8px;padding:7px 10px;border:0;border-radius:7px;background:transparent;color:var(--wpfy-ink);font-size:var(--wpfy-fs-body);text-align:left}.dropdown-item:hover{background:var(--wpfy-blue-soft)}.dropdown-divider{height:1px;margin:5px;background:var(--wpfy-border)}.dropdown-header{padding:8px 10px;color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase}.dropdown-section{display:grid;gap:7px;padding:9px 10px}.jobs-menu,.update-menu{min-width:310px}
+.modal{position:fixed;z-index:120;inset:0;display:none;place-items:center;padding:24px;background:rgba(15,23,42,.48)}.modal.is-open,.modal.show{display:grid}.modal-dialog{width:min(100%,520px)}.modal-content{overflow:hidden;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-lg);background:var(--wpfy-surface);box-shadow:0 24px 70px rgba(15,23,42,.28)}.modal-header{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--wpfy-border)}.modal-title{margin:0;font-size:var(--wpfy-fs-title);font-weight:600}.modal-body{display:grid;gap:12px;padding:18px}.modal-footer{display:flex;justify-content:flex-end;gap:7px;padding:14px 18px;border-top:1px solid var(--wpfy-border)}.wpfy-modal-open{overflow:hidden}
+.toast-container{position:fixed;z-index:140;right:18px;bottom:18px;display:grid;width:min(360px,calc(100vw - 36px));gap:8px}.toast{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 13px;border:1px solid var(--wpfy-border);border-radius:10px;background:var(--wpfy-surface);box-shadow:var(--wpfy-shadow)}.toast.text-bg-danger{border-color:color-mix(in srgb,var(--wpfy-danger) 35%,var(--wpfy-border))}.toast-body{font-size:var(--wpfy-fs-body)}.btn-close{width:22px;height:22px;padding:0;border:0;background:transparent;color:var(--wpfy-muted)}
+.spinner-border{width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:wpfy-spin .7s linear infinite}.spinner-border-sm{width:11px;height:11px}
+@keyframes wpfy-spin{to{transform:rotate(1turn)}}
+
+/* Common page patterns already used by route modules */
+.wpfy-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.wpfy-stat-col{min-width:0}
+.wpfy-sites-toolbar{display:flex;align-items:stretch;gap:8px;margin-bottom:0}
+.wpfy-sites-table{overflow:hidden;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface)}
+.log-output{max-width:100%;overflow:auto;padding:12px;border:1px solid #28364A;border-radius:9px;background:#0F172A;color:#DCE8F7;font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}.terminal-output{white-space:pre-wrap}
+.progress{height:6px;overflow:hidden;border-radius:999px;background:var(--wpfy-surface-raised)}.progress-bar{height:100%;background:var(--wpfy-cobalt)}
+
+/* Layout utilities retained as first-party primitives for route modules. */
+.row{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}.g-0{gap:0}.g-2{gap:8px}.g-3{gap:12px}.col,.col-12{grid-column:span 12}.col-auto,.col-md-auto{grid-column:auto}.col-md{grid-column:span 6}.col-md-2{grid-column:span 2}.col-md-3{grid-column:span 3}.col-md-4{grid-column:span 4}.col-md-5{grid-column:span 5}.col-md-6{grid-column:span 6}.col-md-7{grid-column:span 7}.col-md-8{grid-column:span 8}.col-md-9{grid-column:span 9}.col-sm-3{grid-column:span 3}.col-sm-4{grid-column:span 4}.col-sm-5{grid-column:span 5}.col-sm-7{grid-column:span 7}.col-sm-8{grid-column:span 8}.col-sm-9{grid-column:span 9}
+.flex-row{flex-direction:row!important}.flex-column{flex-direction:column!important}.flex-fill{flex:1 1 auto!important}.flex-shrink-0{flex-shrink:0!important}.flex-wrap{flex-wrap:wrap!important}.align-items-center{align-items:center!important}.align-items-end{align-items:flex-end!important}.align-self-center{align-self:center!important}.align-self-end{align-self:flex-end!important}.justify-content-between{justify-content:space-between!important}.justify-content-end{justify-content:flex-end!important}.justify-content-center{justify-content:center!important}
+.text-center{text-align:center!important}.text-end{text-align:end!important}.text-nowrap{white-space:nowrap!important}.text-truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.text-break{overflow-wrap:anywhere}.text-secondary{color:var(--wpfy-muted)!important}.text-danger{color:var(--wpfy-danger)!important}.text-warning{color:var(--wpfy-warn)!important}.text-green{color:var(--wpfy-ok)!important}.text-blue{color:var(--wpfy-cobalt)!important}.text-red{color:var(--wpfy-danger)!important}.text-yellow{color:var(--wpfy-warn)!important}.text-reset{color:inherit!important}.text-decoration-none{text-decoration:none!important}.fw-bold{font-weight:700!important}.fw-medium{font-weight:600!important}.small,small{font-size:var(--wpfy-fs-micro)}.h1{font-size:var(--wpfy-fs-h1);font-weight:600}.h2{font-size:16px;font-weight:600}.h3{font-size:var(--wpfy-fs-title);font-weight:600}
+.w-100{width:100%!important}.w-auto{width:auto!important}.ms-auto{margin-inline-start:auto!important}.me-1{margin-inline-end:4px!important}.me-2{margin-inline-end:8px!important}.ms-2{margin-inline-start:8px!important}.mt-0{margin-top:0!important}.mt-1{margin-top:4px!important}.mt-2{margin-top:8px!important}.mt-3{margin-top:12px!important}.mt-4{margin-top:18px!important}.mb-0{margin-bottom:0!important}.mb-1{margin-bottom:4px!important}.mb-2{margin-bottom:8px!important}.mb-3{margin-bottom:12px!important}.mb-4{margin-bottom:18px!important}.p-0{padding:0!important}.p-3{padding:12px!important}.px-0{padding-inline:0!important}.px-2{padding-inline:8px!important}.px-3{padding-inline:12px!important}.py-2{padding-block:8px!important}.py-4{padding-block:18px!important}.py-5{padding-block:30px!important}.pb-2{padding-bottom:8px!important}.pt-0{padding-top:0!important}.gap-2{gap:8px!important}.gap-3{gap:12px!important}
+
+/* Page-scoped rules for the core route views. The Pen prints every table cell
+   in body ink, so the two cells that carry a link (Sites' Manage action, the
+   Events row that opens its operation) read as text and reveal the link on
+   hover instead of standing out in cobalt. */
+.wpfy-page--sites .wpfy-cell-action a,.wpfy-page--events .wpfy-table a{color:var(--wpfy-ink)}
+.wpfy-page--sites .wpfy-cell-action a:hover,.wpfy-page--events .wpfy-table a:hover{color:var(--wpfy-cobalt)}
+
+/* The Pen lays every column of these three tables on an equal share of the
+   shell's width; a long value ellipsizes rather than widening its column. */
+.wpfy-page--dashboard .wpfy-table,.wpfy-page--sites .wpfy-table,.wpfy-page--events .wpfy-table{table-layout:fixed}
+.wpfy-page--dashboard .wpfy-table td,.wpfy-page--sites .wpfy-table td,.wpfy-page--events .wpfy-table td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Dashboard host telemetry: the Pen shows the inset empty panel, which is
+   `.wpfy-empty-surface`; this is the chart that replaces it once the collector
+   has recorded history. */
+.wpfy-page--dashboard .wpfy-telemetry-visual{display:flex;flex-direction:column;gap:10px}
+.wpfy-page--dashboard .wpfy-telemetry-visual[hidden]{display:none}
+.wpfy-page--dashboard .wpfy-telemetry-chart{display:block;width:100%;height:118px}
+.wpfy-page--dashboard .wpfy-telemetry-summary{color:var(--wpfy-muted);font-size:var(--wpfy-fs-body);cursor:pointer}
+
+/* ---- Admin security: the Pen's setup panel ------------------------------
+   Screens 35-41 all render the same surface: one white 12px card holding a
+   19/12 heading, a section pill bar, a 12px field grid, an info note, and a
+   right-aligned action row. The type here is deliberately larger than the
+   page primitives -- the Pen treats a configure surface as a focused task,
+   not as page furniture. Only the three admin security pages use it. */
+.wpfy-setup{display:flex;flex-direction:column;gap:16px;width:100%;padding:22px;border:1px solid var(--wpfy-border);border-radius:12px;background:var(--wpfy-surface)}
+.wpfy-setup-head{display:flex;flex-direction:column;gap:4px}
+.wpfy-setup-title{margin:0;color:var(--wpfy-ink);font-size:19px;font-weight:600;line-height:1.25}
+.wpfy-setup-desc{margin:0;color:var(--wpfy-muted);font-size:12px;font-weight:400;line-height:1.45}
+.wpfy-setup-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.wpfy-setup-tabs span{display:inline-flex;height:32px;align-items:center;padding:0 11px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface);color:var(--wpfy-ink);font-size:11px;line-height:1;white-space:nowrap}
+.wpfy-setup-tabs span.is-active{border-color:var(--wpfy-cobalt);background:var(--wpfy-cobalt);color:#fff}
+.wpfy-setup-form{display:flex;flex-direction:column;gap:12px}
+.wpfy-setup-row{display:flex;gap:12px}
+.wpfy-setup-row>*{min-width:0;flex:1 1 0}
+.wpfy-setup-field{display:flex;flex-direction:column;gap:5px;width:100%}
+.wpfy-setup-field>label{margin:0;color:var(--wpfy-muted);font-size:10px;font-weight:400}
+.wpfy-setup-field .form-control,.wpfy-setup-field .form-select,.wpfy-setup-value{display:flex;width:100%;min-height:40px;height:40px;align-items:center;padding:0 12px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-canvas);color:var(--wpfy-ink);font-size:11px}
+.wpfy-setup-field .form-hint{font-size:9px}
+.wpfy-setup-check{display:flex;align-items:center;gap:8px;color:var(--wpfy-ink);font-size:11px}
+.wpfy-setup-note{display:flex;align-items:flex-start;gap:8px;padding:10px;border-radius:var(--wpfy-radius-sm);background:var(--wpfy-blue-soft);color:var(--wpfy-cobalt);font-size:11px;line-height:1.45}
+.wpfy-setup-note .icon{width:14px;height:14px;margin-top:1px}
+.wpfy-setup-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.wpfy-setup-actions .btn{min-height:34px;padding:0 12px;font-size:11px}
+.wpfy-setup-actions .wpfy-setup-actions-lead{margin-right:auto}
+.wpfy-setup-list{display:flex;flex-direction:column;gap:8px}
+.wpfy-setup-list-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-sm);background:var(--wpfy-surface)}
+.wpfy-setup-list-copy{display:flex;min-width:0;flex-direction:column;gap:2px}
+.wpfy-setup-list-title{color:var(--wpfy-ink);font-size:11px}
+.wpfy-setup-list-meta{color:var(--wpfy-muted);font-size:9px}
+.wpfy-setup-list-row .btn{min-height:30px;padding:0 9px;font-size:10px}
+.wpfy-setup-list-row .btn-remove{color:var(--wpfy-coral)}
+
+/* Firewall: the Pen's 64px status strip above the rules table, and the
+   right-aligned toolbar that lives inside the table shell. */
+.wpfy-page--firewall .wpfy-status-strip{display:flex;height:64px;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;border:1px solid var(--wpfy-border);border-radius:var(--wpfy-radius-md);background:var(--wpfy-surface)}
+.wpfy-page--firewall .wpfy-status-strip-copy{display:flex;flex-direction:column;gap:3px}
+.wpfy-page--firewall .wpfy-status-strip-title{margin:0;color:var(--wpfy-ink);font-size:var(--wpfy-fs-title);font-weight:400}
+.wpfy-page--firewall .wpfy-status-strip-meta{margin:0;color:var(--wpfy-muted);font-size:var(--wpfy-fs-body)}
+.wpfy-page--firewall .wpfy-status-strip-actions{display:flex;align-items:center;gap:8px}
+.wpfy-page--firewall .wpfy-table-toolbar{display:flex;justify-content:flex-end;padding:8px 9px}
+.wpfy-page--firewall .wpfy-table-toolbar .btn{min-height:30px;padding:0 10px;font-size:var(--wpfy-fs-subtitle)}
+
+/* SMTP: free-floating page tabs. `.wpfy-pill-tabs` carries a bottom rule for
+   the site detail; the Pen's SMTP bar has none and sits on the canvas. */
+.wpfy-page--smtp .wpfy-smtp-tabs{display:flex;flex-wrap:wrap;gap:4px}
+.wpfy-page--smtp .wpfy-smtp-tabs button{display:inline-flex;height:32px;align-items:center;padding:0 11px;border:0;border-radius:var(--wpfy-radius-sm);background:transparent;color:var(--wpfy-muted);font:inherit;font-size:11px;line-height:1;white-space:nowrap}
+.wpfy-page--smtp .wpfy-smtp-tabs button:hover{background:var(--wpfy-band)}
+.wpfy-page--smtp .wpfy-smtp-tabs button.is-active{background:var(--wpfy-blue-soft);color:var(--wpfy-rail)}
+.wpfy-page--smtp .wpfy-smtp-stack{display:flex;min-width:0;flex-direction:column;gap:10px}
+.wpfy-page--smtp .log-output{min-height:104px;padding:12px 13px;border:0;background:var(--wpfy-ink);color:#E2E8F0;font-size:var(--wpfy-fs-micro);line-height:1.6}
+
+@media(max-width:860px){
+  .wpfy-setup{padding:16px}
+  .wpfy-setup-row{flex-direction:column}
+}
+
+.wpfy-rail-backdrop{position:fixed;z-index:35;inset:0;display:none;border:0;background:rgba(15,23,42,.52)}
+
+@media(max-width:1023px){
+  .wpfy-sidebar{transform:translateX(-100%);transition:transform .16s ease}
+  .wpfy-app.rail-open .wpfy-sidebar{transform:none}
+  .wpfy-app.rail-open~.wpfy-rail-backdrop,.wpfy-rail-backdrop.is-open{display:block}
+  .wpfy-workspace{margin-left:0}
+  .wpfy-rail-toggle{display:grid}
+  .wpfy-topbar{padding-inline:18px}
+  .wpfy-content-shell{padding-inline:18px}
+  .wpfy-topbar-context{display:none}
+  .wpfy-topbar-overlays{right:18px}
+  .wpfy-metric-band,.wpfy-metric-band--site,.wpfy-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wpfy-two-col{grid-template-columns:1fr}
+}
+@media(max-width:860px){
+  .wpfy-access-screen{grid-template-columns:1fr}
+  .wpfy-access-rail{min-height:280px;padding:34px 28px}
+  .wpfy-access-copy{margin:38px 0 28px;max-width:520px}
+  .wpfy-access-copy h1{font-size:30px}
+  .wpfy-access-facts{display:flex;flex-wrap:wrap;gap:8px 16px}
+  .wpfy-access-main{min-height:auto;padding:36px 20px 50px}
+  .wpfy-topbar-chip{display:none}
+  .wpfy-toolbar,.wpfy-sites-toolbar{flex-direction:column}
+  .row{grid-template-columns:1fr}.col,.col-12,.col-auto,.col-md-auto,.col-md,.col-md-2,.col-md-3,.col-md-4,.col-md-5,.col-md-6,.col-md-7,.col-md-8,.col-md-9,.col-sm-3,.col-sm-4,.col-sm-5,.col-sm-7,.col-sm-8,.col-sm-9{grid-column:1}
+}
+@media(max-width:620px){
+  .wpfy-access-card{padding:23px}
+  .wpfy-access-rail{min-height:240px}
+  .wpfy-access-copy h1{font-size:26px}
+  .wpfy-access-facts{display:none}
+  .wpfy-topbar{gap:8px;padding-inline:12px}
+  .wpfy-content-shell{padding:20px 12px 36px}
+  .wpfy-page-header{align-items:flex-start;flex-direction:column}
+  .wpfy-metric-band,.wpfy-metric-band--site,.wpfy-stat-grid{grid-template-columns:1fr}
+  .wpfy-qr-panel{grid-template-columns:1fr}.setup-qr{width:132px}
+  .jobs-menu,.update-menu{min-width:min(310px,calc(100vw - 24px))}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+}
+@media print{.wpfy-sidebar,.wpfy-topbar,.d-print-none{display:none!important}.wpfy-workspace{margin:0}.wpfy-content-shell{width:100%;padding:0}}

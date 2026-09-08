@@ -1,7 +1,7 @@
 """Site scaffold, compose generation, backup, and WordPress provisioning."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -846,6 +846,7 @@ def backup_site(
     keep_local: int | None = None,
     uploader: S3Uploader | None = None,
     require_database: bool = False,
+    archive_observer: Callable[[Path], None] | None = None,
 ) -> RuntimeResult:
     """Backup site."""
     validate_domain(domain)
@@ -924,6 +925,8 @@ def backup_site(
         if require_database and database_required and len(sql_members) != 1:
             return RuntimeResult(3, "backup archive is incomplete: database member missing")
         archive_staging.replace(archive_path)
+        if archive_observer is not None:
+            archive_observer(archive_path)
     except (OSError, tarfile.TarError) as exc:
         return RuntimeResult(3, f"backup creation failed: {exc}")
     finally:

@@ -1,62 +1,83 @@
-import { registerPage, el, icon, api, confirmAction, withBusy, toast, formatBytes, pollJob, onPanelEvent,
-         isServiceHealthy, isServiceUnknown, emptyState } from "./panel.js";
+/* Cross-site service status and the resource readings returned with it.
+   Pen: `Screen / Admin / Services`. */
 
-/* The healthy/unknown vocabulary lives in panel.js so every surface agrees:
-   `unavailable` means the panel could not reach Docker, which is "not known",
-   not "not running" -- painting it red tells the operator their sites are down
-   when the panel simply could not look. */
-const isUnknown = isServiceUnknown;
+import {
+  registerPage, el, icon, api, confirmAction, withBusy, toast, formatBytes, formatTime, pollJob,
+  onPanelEvent, isServiceUnknown, emptyRow,
+} from "./panel.js";
 
-function statusBadge(status) {
-  const tone = isServiceHealthy(status) ? "bg-green-lt text-green"
-    : isUnknown(status) ? "bg-secondary-lt text-secondary"
-    : "bg-red-lt text-red";
-  return el("span", { class: `badge ${tone}`, text: status || "unknown" });
+const SERVICE_COLUMNS = ["Service", "Scope", "State", "Exposure", "Action"];
+const READING_COLUMNS = ["Scope", "Updated", "CPU", "Memory", "Disk", "Load"];
+
+function normalizeService(service) {
+  const rawName = String(service.name || "");
+  const split = rawName.indexOf(":");
+  const domain = split === -1 ? "" : rawName.slice(0, split);
+  const rawService = split === -1 ? rawName : rawName.slice(split + 1);
+  const serviceName = rawService.toLowerCase().includes("traefik") ? "Traefik" : rawService || "—";
+  return { ...service, domain, service: serviceName };
 }
 
-function serviceGroups(services) {
-  const groups = new Map();
-  for (const service of services) {
-    const split = String(service.name || "").indexOf(":");
-    const domain = split === -1 ? "" : service.name.slice(0, split);
-    const name = split === -1 ? service.name : service.name.slice(split + 1);
-    if (!groups.has(domain)) groups.set(domain, []);
-    groups.get(domain).push({ ...service, domain, service: name });
+/** The Pen writes scopes in lower case (`shared edge`, `loopback`); a site
+ *  service is scoped by its own domain. */
+function scopeFor(service) {
+  return service.domain || "shared edge";
+}
+
+function exposureFor(service) {
+  if (service.exposure !== undefined && service.exposure !== null && service.exposure !== "") {
+    return String(service.exposure);
   }
-  return [...groups.entries()].sort(([leftDomain, left], [rightDomain, right]) => {
-    if (!leftDomain) return -1;
-    if (!rightDomain) return 1;
-    const leftFailed = left.some((service) => !isServiceHealthy(service.status) && !isUnknown(service.status));
-    const rightFailed = right.some((service) => !isServiceHealthy(service.status) && !isUnknown(service.status));
-    if (leftFailed !== rightFailed) return leftFailed ? -1 : 1;
-    return leftDomain.localeCompare(rightDomain);
-  });
+  if (typeof service.exposed === "boolean") return service.exposed ? "exposed" : "not exposed";
+  return "—";
 }
 
-function reading(sample) {
-  if (!sample) return el("span", { class: "text-secondary", text: "No current reading" });
-  return el("div", { class: "d-flex flex-wrap gap-3 text-secondary small" },
-    el("span", { text: `CPU ${Number(sample.cpu_percent || 0).toFixed(1)}%` }),
-    el("span", { text: `Memory ${formatBytes(sample.memory_used)} / ${formatBytes(sample.memory_total)}` }),
-    el("span", { text: `Disk ${formatBytes(sample.disk_used)} / ${formatBytes(sample.disk_total)}` }));
+function timestamp(value) {
+  if (typeof value === "number") return value < 10_000_000_000 ? value * 1000 : value;
+  return value;
+}
+
+function displayTime(value) {
+  return value ? formatTime(timestamp(value)) : "—";
+}
+
+function metricValue(value, formatter) {
+  return value === null || value === undefined ? "—" : formatter(value);
+}
+
+function tableShell(columns, body) {
+  return el("div", { class: "wpfy-table-shell" },
+    el("div", { class: "wpfy-table-scroll" },
+      el("table", { class: "wpfy-table" },
+        el("thead", {}, el("tr", {}, columns.map((label) => el("th", { scope: "col", text: label })))),
+        body)));
 }
 
 registerPage("services", async (ctx) => {
-  const mount = el("div", {});
-  const refreshButton = el("button", { class: "btn btn-primary", type: "button" }, icon("refresh"), "Refresh");
+  ctx.header({
+    title: "Services",
+    subtitle: "Cross-site and host-adjacent services visible to administrators. Site-local containers remain on each site page.",
+    breadcrumb: [["/dashboard", "Dashboard"], [null, "Services"]],
+  });
+
+  const notice = el("div", {});
+  const serviceBody = el("tbody", {});
+  const readingsBody = el("tbody", {});
+  const readingsSection = el("section", { class: "wpfy-section" },
+    el("div", { class: "wpfy-section-head" },
+      el("div", { class: "wpfy-section-copy" },
+        el("h2", { class: "wpfy-section-title", text: "Resource readings" }),
+        el("p", { class: "wpfy-section-desc", text: "Latest values reported by the metrics endpoint" }))),
+    el("div", { class: "wpfy-section-body" }, tableShell(READING_COLUMNS, readingsBody)));
   let refreshTimer = 0;
 
-  ctx.header({ icon: "server-2",
-    title: "Services",
-    subtitle: "Runtime status and current resource readings",
-    breadcrumb: [["/dashboard", "Dashboard"], [null, "Services"]],
-    actions: [refreshButton],
-  });
-  ctx.mount.append(mount);
+  ctx.mount.append(notice, tableShell(SERVICE_COLUMNS, serviceBody), readingsSection);
 
   async function restartSite(button, domain, service) {
     const confirmed = await confirmAction({
-      title: `Restart ${service}?`, message: `This interrupts ${domain} while ${service} starts again.`, confirmLabel: "Restart service",
+      title: `Restart ${service}?`,
+      message: `This interrupts ${domain} while ${service} starts again.`,
+      confirmLabel: "Restart service",
     });
     if (ctx.signal.aborted || !confirmed) return;
     try {
@@ -67,100 +88,102 @@ registerPage("services", async (ctx) => {
         if (ctx.signal.aborted) return;
         toast(response.message || `${service} restarted.`);
         await refresh();
-        if (ctx.signal.aborted) return;
       });
-    } catch (error) {
-      if (!ctx.signal.aborted) toast(error.message, true);
+    } catch (failed) {
+      if (!ctx.signal.aborted) toast(failed.message, true);
     }
   }
 
   async function restartTraefik(button) {
     const typed = await confirmAction({
-      title: "Restart Traefik?", message: "This affects every site on this host while the shared edge proxy restarts.", detail: "Type the container name to confirm this host-wide interruption.", confirmLabel: "Restart Traefik", keyword: "wpfy-traefik",
+      title: "Restart Traefik?",
+      message: "This affects every site while the shared edge proxy restarts.",
+      detail: "Type the container name to confirm this host-wide interruption.",
+      confirmLabel: "Restart Traefik",
+      keyword: "wpfy-traefik",
     });
     if (ctx.signal.aborted || typed !== "wpfy-traefik") return;
     try {
       await withBusy(button, async () => {
-        const response = await api("/api/system/traefik/restart", { method: "POST", body: { confirm: typed }, signal: ctx.signal });
+        const response = await api("/api/system/traefik/restart", {
+          method: "POST", body: { confirm: typed }, signal: ctx.signal,
+        });
         if (ctx.signal.aborted) return;
         const job = await pollJob(response.job_id, { signal: ctx.signal });
         if (ctx.signal.aborted) return;
         if (job.state === "succeeded") toast("Traefik restarted.");
         else toast(job.result?.error || "Traefik restart failed.", true);
         await refresh();
-        if (ctx.signal.aborted) return;
       });
-    } catch (error) {
-      if (!ctx.signal.aborted) toast(error.message, true);
+    } catch (failed) {
+      if (!ctx.signal.aborted) toast(failed.message, true);
     }
   }
 
   function serviceRow(item) {
-    const restart = el("button", { class: "btn btn-sm btn-outline-primary", type: "button", text: "Restart" });
-    restart.addEventListener("click", () => item.domain ? restartSite(restart, item.domain, item.service) : restartTraefik(restart));
-    return el("tr", {}, el("td", { text: item.service || "–" }), el("td", {}, statusBadge(item.status)), el("td", { class: "text-end" }, restart));
+    const restart = el("button", { class: "btn btn-link", type: "button", text: "Restart" });
+    restart.addEventListener("click", () => (item.domain
+      ? restartSite(restart, item.domain, item.service)
+      : restartTraefik(restart)));
+    return el("tr", {},
+      el("td", { text: item.service }),
+      el("td", { text: scopeFor(item) }),
+      // Plain text, per the Pen: `unavailable` means the panel could not look,
+      // which is neither running nor stopped.
+      el("td", { text: item.status || "—" }),
+      el("td", { text: exposureFor(item) }),
+      el("td", { class: "wpfy-cell-action" }, restart));
   }
 
-  function card(domain, services, sample) {
-    const failed = services.some((service) => !isServiceHealthy(service.status) && !isUnknown(service.status));
-    const unknown = !failed && services.some((service) => isUnknown(service.status));
-    const running = services.filter((service) => isServiceHealthy(service.status)).length;
-    const title = domain
-      ? el("a", { href: `/site/${encodeURIComponent(domain)}/overview`, dataset: { route: "true" }, text: domain })
-      : el("span", { text: "Panel & host" });
-    const summary = failed ? `${running} of ${services.length} running`
-      : unknown ? `${services.length} service${services.length === 1 ? "" : "s"}, status unknown`
-      : `${running} service${running === 1 ? "" : "s"} running`;
-    return el("div", { class: "card mb-3" },
-      el("div", { class: "card-header d-block" },
-        el("div", { class: "d-flex align-items-center gap-2" },
-          failed
-            ? el("span", { class: "text-danger", title: "One or more services are not running", "aria-label": "One or more services are not running" }, "⚠")
-            : unknown
-              ? el("span", { class: "text-warning", title: "Service status could not be read", "aria-label": "Service status could not be read" }, "?")
-              : null,
-          el("h3", { class: "card-title mb-0" }, title)),
-        el("p", { class: "text-secondary small mb-0", text: summary })),
-      el("div", { class: "card-body py-2" }, reading(sample)),
-      el("div", { class: "table-responsive" }, el("table", { class: "table table-vcenter mb-0" },
-        el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Service" }), el("th", { scope: "col", text: "Status" }), el("th", { scope: "col", class: "text-end", text: "Action" }))),
-        el("tbody", {}, services.map(serviceRow)))));
+  function readingRow(sample) {
+    return el("tr", {},
+      el("td", { text: sample.scope || "—" }),
+      el("td", { text: displayTime(sample.timestamp) }),
+      el("td", { text: metricValue(sample.cpu_percent, (value) => `${Number(value).toFixed(1)}%`) }),
+      el("td", { text: `${metricValue(sample.memory_used, formatBytes)} / ${metricValue(sample.memory_total, formatBytes)}` }),
+      el("td", { text: `${metricValue(sample.disk_used, formatBytes)} / ${metricValue(sample.disk_total, formatBytes)}` }),
+      el("td", { text: metricValue(sample.load1, (value) => Number(value).toFixed(2)) }));
   }
 
   async function refresh() {
-    // Only the first paint gets a loading state. A stream-driven refresh that
-    // blanks the page throws away the operator's scroll position and flashes
-    // every card, several times over when a job emits a burst of events.
-    if (!mount.firstChild) mount.replaceChildren(el("div", { class: "text-secondary", text: "Loading services…" }));
-    try {
-      const [servicesResult, metricsResult] = await Promise.allSettled([
-        api("/api/system/services", { signal: ctx.signal }),
-        api("/api/metrics/latest", { signal: ctx.signal }),
-      ]);
-      if (ctx.signal.aborted) return;
-      if (servicesResult.status === "rejected") throw servicesResult.reason;
-      const services = Array.isArray(servicesResult.value.services) ? servicesResult.value.services : [];
-      const samples = metricsResult.status === "fulfilled" && Array.isArray(metricsResult.value.samples) ? metricsResult.value.samples : [];
-      const readings = new Map(samples.map((sample) => [sample.scope, sample]));
-      const hostScope = metricsResult.status === "fulfilled" ? metricsResult.value.host_scope : "host";
-      const groups = serviceGroups(services);
-      if (!groups.length) {
-        mount.replaceChildren(emptyState("server-2", "No services found.", "No site is running containers on this host yet."));
-        return;
-      }
-      mount.replaceChildren(...groups.map(([domain, group]) => card(domain, group, readings.get(domain || hostScope))));
-    } catch (error) {
-      if (ctx.signal.aborted) return;
-      mount.replaceChildren(el("div", { class: "alert alert-danger", role: "alert", text: `Unable to load services: ${error.message}` }));
+    const [servicesResult, metricsResult] = await Promise.allSettled([
+      api("/api/system/services", { signal: ctx.signal }),
+      api("/api/metrics/latest", { signal: ctx.signal }),
+    ]);
+    if (ctx.signal.aborted) return;
+    if (servicesResult.status === "rejected") {
+      notice.replaceChildren(el("div", { class: "alert alert-danger", role: "alert" },
+        icon("alert-triangle"),
+        el("span", { text: `Unable to load services: ${servicesResult.reason.message}` })));
+      serviceBody.replaceChildren(emptyRow(SERVICE_COLUMNS.length, "", "No services could be read."));
+      return;
     }
+    const services = Array.isArray(servicesResult.value.services)
+      ? servicesResult.value.services.map(normalizeService) : [];
+    const unknown = services.some((item) => isServiceUnknown(item.status));
+    notice.replaceChildren(unknown
+      ? el("div", { class: "alert alert-warning", role: "status" },
+        icon("alert-triangle"),
+        el("span", { text: "Live runtime status could not be read for every service. Unknown is not the same as stopped." }))
+      : null);
+    serviceBody.replaceChildren(...(services.length
+      ? services.map(serviceRow) : [emptyRow(SERVICE_COLUMNS.length, "", "No services found.")]));
+
+    if (metricsResult.status === "rejected") {
+      readingsBody.replaceChildren(emptyRow(READING_COLUMNS.length, "",
+        `Resource readings unavailable: ${metricsResult.reason.message}`));
+      return;
+    }
+    const samples = Array.isArray(metricsResult.value.samples) ? metricsResult.value.samples : [];
+    readingsBody.replaceChildren(...(samples.length
+      ? samples.map(readingRow) : [emptyRow(READING_COLUMNS.length, "", "No current readings reported.")]));
   }
 
   function queueRefresh() {
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => { refresh(); }, 300);
+    refreshTimer = setTimeout(() => refresh(), 300);
   }
 
-  refreshButton.addEventListener("click", refresh);
   await refresh();
   if (ctx.signal.aborted) return;
   ctx.onLeave(() => clearTimeout(refreshTimer));

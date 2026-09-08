@@ -9,7 +9,7 @@ import stat
 import subprocess
 from typing import Final
 
-from . import metrics, site_cron, systemd
+from . import metrics, notifications, site_cron, systemd, traefik
 from .settings import current_paths
 from .site_definition import WORDPRESS_FLAVORS
 from .site_layout import list_sites
@@ -171,6 +171,7 @@ def _run_interval_tasks(interval: str, lines: list[str]) -> int:
             return max(exit_code, _sample_metrics(lines))
         case "five-minute":
             lines.append(_load_health_line())
+            _collect_health_transitions(lines)
             return 0
         case "hourly":
             lines.append(_disk_health_line())
@@ -242,6 +243,43 @@ def _load_health_line() -> str:
     except OSError:
         return "load health: unavailable"
     return f"load health: 1m={load_1:.2f}"
+
+
+def _collect_health_transitions(lines: list[str]) -> None:
+    """Persist two-probe health hysteresis without making cron depend on alert delivery."""
+    try:
+        store = notifications.NotificationStore()
+    except Exception as exc:
+        lines.append(f"health alerts: WARN {type(exc).__name__}")
+        return
+
+    # A failing edge probe must not skip the site loop below: site hysteresis
+    # needs a probe every cycle, so returning here would disable site outage
+    # alerts for as long as the Traefik probe stays broken.
+    try:
+        edge_health = traefik.traefik_health()
+        if edge_health not in {"unavailable", "not installed", "unknown"}:
+            edge_healthy = edge_health in {"running", "healthy"}
+            transition = store.collect_health_transition("traefik", healthy=edge_healthy)
+            if transition is not None:
+                store.enqueue_health_transition("Traefik", transition.transition)
+    except Exception as exc:
+        lines.append(f"health alerts: traefik WARN {type(exc).__name__}")
+
+    for site in sorted(list_sites(), key=lambda item: str(item.get("domain", ""))):
+        domain = site.get("domain")
+        if not isinstance(domain, str) or not domain:
+            continue
+        try:
+            result = site_health(domain)
+            healthy = app_health_ok(result.status, result.bootstrap_ready, result.runtime_ready)
+            if healthy is None:
+                continue
+            transition = store.collect_health_transition(domain, healthy=healthy)
+            if transition is not None:
+                store.enqueue_health_transition(domain, transition.transition, domain=domain)
+        except Exception as exc:
+            lines.append(f"{domain}: health alerts WARN {type(exc).__name__}")
 
 
 def _disk_health_line() -> str:

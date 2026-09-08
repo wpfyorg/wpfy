@@ -1,119 +1,175 @@
-import { registerPage, el, api, formatTime, onPanelEvent } from "./panel.js";
+import { registerPage, el, icon, api, onPanelEvent, emptyRow, withBusy } from "./panel.js";
 
-function eventTime(value) {
-  const timestamp = typeof value === "number" && value < 10_000_000_000 ? value * 1000 : value;
-  return formatTime(timestamp);
-}
+const COLUMNS = ["When", "Event", "Subject", "Actor", "Result"];
 
 function eventTimestamp(event) {
-  const value = event.timestamp;
-  return typeof value === "number" && value < 10_000_000_000 ? value * 1000 : new Date(value).getTime() || 0;
+  const value = event?.timestamp;
+  if (typeof value === "number") return value < 10_000_000_000 ? value * 1000 : value;
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function matches(event, query) {
-  if (!query) return true;
-  return [event.action, event.actor, event.detail].some((value) => String(value || "").toLowerCase().includes(query));
+/** The Pen writes the log as a bare clock because every mocked row is from
+ *  today. Older rows keep their date instead of reading as this morning. */
+function eventTime(event) {
+  const value = eventTimestamp(event);
+  if (!value) return "—";
+  const date = new Date(value);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  if (value >= midnight.getTime()) {
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+  return date.toLocaleString();
 }
 
-function outcomeBadge(outcome) {
-  const ok = outcome === "ok";
-  return el("span", { class: `badge ${ok ? "bg-green-lt text-green" : "bg-red-lt text-red"}`, text: outcome || "unknown" });
+/** `success` / `failed` is the Pen's vocabulary for the log's `ok` / `error`
+ *  tokens. Any other outcome is shown exactly as recorded. */
+function outcomeText(outcome) {
+  const value = String(outcome ?? "").toLowerCase();
+  if (!value) return "—";
+  if (value === "ok") return "success";
+  if (value === "error") return "failed";
+  return value;
+}
+
+/** The log stores no separate subject: a site operation is about its domain,
+ *  and an account operation is about the principal that ran it. */
+function subjectText(event) {
+  return event.domain || event.actor || "—";
+}
+
+/**
+ * One quiet filter pill with a menu. `wireLocalComponents` only wires the
+ * toggles present at boot, so a page-built dropdown carries its own open
+ * handler; the shell's outside-click and Escape closers still apply.
+ */
+function filterPill(glyph, allLabel, onChange) {
+  const label = el("span", { text: allLabel });
+  const toggle = el("button", {
+    class: "wpfy-filter", type: "button", "aria-haspopup": "true", "aria-expanded": "false",
+    dataset: { dropdownToggle: "true" },
+  }, icon(glyph), label);
+  const menu = el("div", { class: "dropdown-menu", role: "menu" });
+  const root = el("div", { class: "dropdown" }, toggle, menu);
+  let value = "";
+
+  function close() {
+    root.classList.remove("is-open");
+    toggle.setAttribute("aria-expanded", "false");
+  }
+
+  function select(next, text) {
+    value = next;
+    label.textContent = text;
+    toggle.classList.toggle("is-active", Boolean(next));
+    close();
+    onChange();
+  }
+
+  toggle.addEventListener("click", (event) => {
+    event.preventDefault();
+    const open = !root.classList.contains("is-open");
+    root.classList.toggle("is-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  });
+
+  return {
+    element: root,
+    get value() { return value; },
+    setOptions(options) {
+      if (value && !options.some(([option]) => option === value)) select("", allLabel);
+      menu.replaceChildren(
+        el("button", { class: "dropdown-item", type: "button", role: "menuitem", text: allLabel, onclick: () => select("", allLabel) }),
+        ...options.map(([option, text]) => el("button", {
+          class: "dropdown-item", type: "button", role: "menuitem", text, onclick: () => select(option, text),
+        })));
+    },
+  };
 }
 
 registerPage("events", async (ctx) => {
-  const limit = el("select", { class: "form-select", "aria-label": "Event limit" },
-    [50, 200, 500].map((value) => el("option", { value, selected: value === 200, text: String(value) })));
-  const filter = el("input", { class: "form-control", type: "search", placeholder: "Filter action, actor, or detail", "aria-label": "Filter events" });
-  const groupsMount = el("div", {});
-  const status = el("div", { class: "text-secondary small" });
+  ctx.header({
+    title: "Events",
+    subtitle: "A durable history of authentication, site lifecycle, backup, security, and configuration operations.",
+    breadcrumb: [["/dashboard", "Dashboard"], [null, "Events"]],
+  });
+
+  const body = el("tbody", {});
+  const eventFilter = filterPill("filter", "All events", () => renderRows());
+  const resultFilter = filterPill("circle-check", "Any result", () => renderRows());
+  const refresh = el("button", { class: "wpfy-filter", type: "button" }, icon("refresh"), el("span", { text: "Refresh" }));
   let events = [];
   let refreshTimer = 0;
 
-  ctx.header({ icon: "activity",
-    title: "Events",
-    subtitle: "Durable record of panel, host, and site operations",
-    breadcrumb: [["/dashboard", "Dashboard"], [null, "Events"]],
-  });
   ctx.mount.append(
-    el("div", { class: "card mb-3" },
-      el("div", { class: "card-body" }, el("div", { class: "row g-2 align-items-end" },
-        el("div", { class: "col-md-2" }, el("label", { class: "form-label", for: "events-limit", text: "Show" }), limit),
-        el("div", { class: "col-md" }, el("label", { class: "form-label", for: "events-filter", text: "Filter" }), filter)))),
-    status,
-    groupsMount);
+    el("div", { class: "wpfy-filter-bar" }, eventFilter.element, resultFilter.element, refresh),
+    el("div", { class: "wpfy-table-shell" },
+      el("div", { class: "wpfy-table-scroll" },
+        el("table", { class: "wpfy-table" },
+          el("thead", {}, el("tr", {}, COLUMNS.map((label) => el("th", { scope: "col", text: label })))),
+          body))));
 
-  limit.id = "events-limit";
-  filter.id = "events-filter";
-
-  function render() {
-    const query = filter.value.trim().toLowerCase();
-    const grouped = new Map();
-    for (const event of events.filter((item) => matches(item, query))) {
-      const key = event.domain || "";
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(event);
-    }
-    const groups = [...grouped.entries()]
-      .map(([domain, rows]) => [domain, rows.sort((left, right) => eventTimestamp(right) - eventTimestamp(left))])
-      .sort(([leftDomain, leftRows], [rightDomain, rightRows]) => {
-        if (!leftDomain) return -1;
-        if (!rightDomain) return 1;
-        return eventTimestamp(rightRows[0]) - eventTimestamp(leftRows[0]);
-      });
-
-    if (!groups.length) {
-      groupsMount.replaceChildren(el("div", { class: "empty py-5" },
-        el("p", { class: "empty-title", text: events.length ? "No events match this filter." : "No events recorded yet." }),
-        events.length ? el("p", { class: "empty-subtitle text-secondary", text: "Change the filter and try again." }) : null));
-      status.textContent = events.length ? "0 events shown" : "";
+  function renderRows() {
+    const shown = events.filter((event) =>
+      (!eventFilter.value || event.action === eventFilter.value)
+      && (!resultFilter.value || outcomeText(event.outcome) === resultFilter.value));
+    if (!shown.length) {
+      body.replaceChildren(emptyRow(COLUMNS.length, "",
+        events.length ? "No events match these filters." : "No events recorded yet."));
       return;
     }
-
-    groupsMount.replaceChildren(...groups.map(([domain, rows]) => {
-      const body = el("tbody", {});
-      body.append(...rows.map((event) => el("tr", {},
-        el("td", { class: "text-nowrap", text: eventTime(event.timestamp) }),
-        el("td", { text: event.action || "–" }),
-        el("td", {}, outcomeBadge(event.outcome)),
-        el("td", { class: "text-break", text: event.detail || event.actor || "–" }))));
-      const table = el("table", { class: "table table-vcenter mb-0" },
-        el("thead", {}, el("tr", {},
-          el("th", { scope: "col", text: "Time" }), el("th", { scope: "col", text: "Action" }),
-          el("th", { scope: "col", text: "Outcome" }), el("th", { scope: "col", text: "Detail" }))),
-        body);
-      return el("div", { class: "card mb-3" },
-        el("div", { class: "card-header d-block" },
-          el("h3", { class: "card-title mb-0", text: domain || "Panel & host" }),
-          el("p", { class: "text-secondary small mb-0", text: `${rows.length} event${rows.length === 1 ? "" : "s"}` })),
-        el("div", { class: "table-responsive" }, table));
+    body.replaceChildren(...shown.map((event) => {
+      const action = String(event.action || "—");
+      // The Pen prints the event name only; the recorded detail rides along as
+      // the cell's tooltip rather than a second line the design does not have.
+      const cell = el("td", { title: event.detail ? String(event.detail) : action });
+      cell.append(event.job_id
+        ? el("a", { href: `/admin/jobs/${encodeURIComponent(event.job_id)}`, dataset: { route: "true" }, text: action })
+        : el("span", { text: action }));
+      return el("tr", {},
+        el("td", { text: eventTime(event) }),
+        cell,
+        el("td", { text: subjectText(event) }),
+        el("td", { text: event.actor || "—" }),
+        el("td", { text: outcomeText(event.outcome) }));
     }));
-    const shown = groups.reduce((total, [, rows]) => total + rows.length, 0);
-    status.textContent = `${shown} event${shown === 1 ? "" : "s"} shown`
-      + (shown === events.length ? "" : ` of ${events.length}`);
   }
 
-  async function refresh() {
-    status.textContent = "Loading events…";
+  function refreshFilters() {
+    eventFilter.setOptions([...new Set(events.map((event) => event.action).filter(Boolean))].sort()
+      .map((action) => [action, action]));
+    resultFilter.setOptions([...new Set(events.map((event) => outcomeText(event.outcome)))]
+      .filter((value) => value !== "—").sort().map((value) => [value, value]));
+  }
+
+  async function loadEvents(button = null) {
     try {
-      const payload = await api(`/api/events?limit=${encodeURIComponent(limit.value)}`, { signal: ctx.signal });
-      if (ctx.signal.aborted) return;
-      events = Array.isArray(payload.events) ? payload.events.slice().sort((left, right) => eventTimestamp(right) - eventTimestamp(left)) : [];
-      render();
+      const operation = async () => {
+        const payload = await api("/api/events?limit=200", { signal: ctx.signal });
+        if (ctx.signal.aborted) return;
+        events = Array.isArray(payload.events)
+          ? payload.events.slice().sort((left, right) => eventTimestamp(right) - eventTimestamp(left))
+          : [];
+        refreshFilters();
+        renderRows();
+      };
+      if (button) await withBusy(button, operation);
+      else await operation();
     } catch (error) {
       if (ctx.signal.aborted) return;
-      status.textContent = "Events unavailable";
-      groupsMount.replaceChildren(el("div", { class: "alert alert-danger", role: "alert", text: `Unable to load events: ${error.message}` }));
+      body.replaceChildren(el("tr", {},
+        el("td", { colspan: COLUMNS.length, class: "text-danger", text: `Unable to load events: ${error.message}` })));
     }
   }
 
   function queueRefresh() {
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => { refresh(); }, 300);
+    refreshTimer = setTimeout(() => { loadEvents(); }, 300);
   }
 
-  filter.addEventListener("input", render);
-  limit.addEventListener("change", refresh);
-  await refresh();
+  refresh.addEventListener("click", () => loadEvents(refresh));
+  await loadEvents();
   if (ctx.signal.aborted) return;
   ctx.onLeave(() => clearTimeout(refreshTimer));
   ctx.onLeave(onPanelEvent(() => { if (!ctx.signal.aborted) queueRefresh(); }));

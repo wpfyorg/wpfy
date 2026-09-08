@@ -1,46 +1,72 @@
-import { el, api, withBusy, toast } from "./panel.js";
+import { el, icon, api, withBusy } from "./panel.js";
+import { terminal } from "./page-site.js";
 
-function card(title, body) {
-  return el("div", { class: "card mb-3" },
-    el("div", { class: "card-header" }, el("h3", { class: "card-title", text: title })),
-    el("div", { class: "card-body" }, body));
-}
+/* The Pen's Logs tab: a row of quiet filter pills over one dark terminal
+   panel. The panel's log API takes a service and a line count only — there is
+   no stream (stdout/stderr) filter, so that Pen control renders disabled with
+   `Coming Soon` rather than pretending to work. */
 
-function errorCard(message) {
-  return el("div", { class: "alert alert-danger mb-0", role: "alert", text: message });
-}
+const SERVICES = ["web", "app", "db", "redis", "sftp"];
+const TAILS = [50, 200, 500, 1000];
 
 export async function render(ctx, domain) {
   const encodedDomain = encodeURIComponent(domain);
-  const service = el("select", { class: "form-select", "aria-label": "Log service" },
-    el("option", { value: "", text: "All services" }),
-    ["web", "app", "db", "redis", "sftp"].map((value) => el("option", { value, text: value })));
-  const lines = el("input", { class: "form-control", type: "number", min: 1, max: 2000, value: 200, "aria-label": "Log lines" });
-  const logResult = el("div", {});
-  const loadLogs = el("button", { class: "btn btn-primary", type: "button", text: "Load logs" });
-  ctx.mount.append(card("Logs", el("div", {},
-    el("div", { class: "row g-2 mb-3" },
-      el("div", { class: "col-md" }, service),
-      el("div", { class: "col-md-3" }, lines),
-      el("div", { class: "col-md-auto" }, loadLogs)),
-    logResult)));
 
-  loadLogs.addEventListener("click", async () => {
-    let count = Number.parseInt(lines.value, 10);
-    if (!Number.isFinite(count)) count = 200;
-    const clamped = Math.min(2000, Math.max(1, count));
-    if (clamped !== count) toast(`Log lines clamped to ${clamped}.`);
-    lines.value = clamped;
-    const query = new URLSearchParams({ lines: String(clamped) });
+  const service = el("select", { class: "wpfy-filter", "aria-label": "Log service" },
+    el("option", { value: "", text: "All services" }),
+    SERVICES.map((value) => el("option", { value, selected: value === "web", text: value })));
+  const stream = el("button", {
+    class: "wpfy-filter", type: "button", disabled: true, title: "Coming Soon",
+    "aria-label": "Stream filter — coming soon",
+  }, icon("filter"), el("span", { text: "All streams" }));
+  const tail = el("select", { class: "wpfy-filter", "aria-label": "Tail length" },
+    TAILS.map((value) => el("option", { value, selected: value === 200, text: `Tail ${value}` })));
+  const refresh = el("button", { class: "wpfy-filter", type: "button" },
+    icon("refresh"), el("span", { text: "Refresh" }));
+
+  const output = el("div", {});
+
+  function show(node) {
+    output.replaceChildren(node);
+  }
+
+  function label() {
+    return `${service.value || "all services"} · last ${tail.value} lines`;
+  }
+
+  async function load() {
+    const query = new URLSearchParams({ lines: String(tail.value) });
     if (service.value) query.set("service", service.value);
+    show(terminal({ head: label(), lines: [{ text: "Loading…" }] }));
     try {
-      await withBusy(loadLogs, async () => {
+      await withBusy(refresh, async () => {
         const payload = await api(`/api/sites/${encodedDomain}/logs?${query}`, { signal: ctx.signal });
         if (ctx.signal.aborted) return;
-        logResult.replaceChildren(el("pre", { class: "log-output mb-0", text: payload.logs || "No log output." }));
+        const text = String(payload.logs || "").replace(/\n+$/, "");
+        show(terminal({
+          head: label(),
+          lines: text ? text.split("\n").map((line) => ({ text: line })) : [{ text: "(no output)" }],
+          foot: text
+            ? "Tail is fetched on demand; refresh to pull the newest lines."
+            : "The selected service returned no lines.",
+        }));
       });
-    } catch (error) {
-      if (!ctx.signal.aborted) logResult.replaceChildren(errorCard(`Unable to load logs: ${error.message}`));
+    } catch (failed) {
+      if (ctx.signal.aborted) return;
+      show(terminal({
+        head: label(),
+        lines: [{ text: `Unable to load logs: ${failed.message}` }],
+        foot: "The site runtime must be reachable for logs to be read.",
+      }));
     }
-  });
+  }
+
+  refresh.addEventListener("click", load);
+  service.addEventListener("change", load);
+  tail.addEventListener("change", load);
+
+  ctx.mount.append(
+    el("div", { class: "wpfy-filter-bar" }, service, stream, tail, refresh),
+    output);
+  await load();
 }

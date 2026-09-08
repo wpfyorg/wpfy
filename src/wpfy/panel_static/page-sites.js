@@ -1,125 +1,161 @@
-import { registerPage, el, api, session } from "./panel.js";
+import { registerPage, el, icon, api, session, emptyRow } from "./panel.js";
 
-function text(value) {
-  return String(value ?? "").toLowerCase();
+const COLUMNS = ["Domain", "Stack", "PHP", "Status", "Backup", "Action"];
+const ALL_STATES = "";
+/* Sites probed per round of the status/backup fill-in. Two requests each, kept
+   well inside the panel's request burst. */
+const PROBE_BATCH = 3;
+
+/** The Pen names the two shipped scaffolds; anything else is shown as stored. */
+function stackLabel(flavor) {
+  const value = String(flavor || "").toLowerCase();
+  if (value === "wp") return "WordPress";
+  if (value === "html") return "Static";
+  return flavor || "—";
 }
 
-function formatCreated(value) {
-  if (!value) return "–";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+/** A static site runs no PHP, so the column is empty rather than echoing the
+ *  runtime version the record still carries. */
+function phpLabel(site) {
+  return String(site.flavor || "").toLowerCase() === "wp" ? site.php_version || "—" : "—";
 }
 
-function cacheLabel(site) {
-  const cache = site.cache_type || [site.page_cache, site.object_cache].filter((value) => value && value !== "none").join(", ");
-  return cache || "None";
+/** `ready` is the health probe's token for the Pen's `healthy`. Every other
+ *  state (`degraded`, `unknown`, …) is reported exactly as the probe returned
+ *  it — never softened into "healthy". */
+function statusLabel(status) {
+  const value = String(status || "").toLowerCase();
+  if (!value) return "—";
+  return value === "ready" ? "healthy" : value;
+}
+
+function backupLabel(backups) {
+  if (!Array.isArray(backups) || !backups.length) return "never";
+  const newest = Math.max(...backups.map((backup) => Number(backup.modified_at) || 0));
+  if (!newest) return "—";
+  const date = new Date(newest * 1000);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const days = Math.floor((midnight.getTime() - date.getTime()) / 86_400_000) + 1;
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return date.toLocaleDateString();
 }
 
 registerPage("sites", async (ctx) => {
-  const create = session.isAdmin
-    ? el("a", { class: "btn btn-primary", href: "/sites/new", dataset: { route: "true" } }, "Create site")
-    : null;
-  ctx.header({ icon: "world",
+  ctx.header({
     title: "Sites",
-    subtitle: "Manage your WordPress sites",
+    subtitle: "Every site is an isolated Compose stack with its own runtime, database, network, credentials, and writable volumes.",
     breadcrumb: [["/dashboard", "Dashboard"], [null, "Sites"]],
-    actions: create ? [create] : [],
+    actions: session.isAdmin
+      ? [el("a", { class: "btn btn-primary", href: "/sites/new", dataset: { route: "true" }, icon: "plus", text: "Create site" })]
+      : [],
   });
 
-  const filter = el("input", { class: "form-control", type: "search", placeholder: "Filter domains", "aria-label": "Filter domains" });
-  const flavor = el("select", { class: "form-select", "aria-label": "Filter by flavor" }, el("option", { value: "", text: "All flavors" }));
-  const count = el("div", { class: "text-secondary small" });
+  const search = el("input", { type: "search", placeholder: "Search domain…", "aria-label": "Search domain" });
+  const stateLabel = el("span", { text: "All states" });
+  const stateToggle = el("button", {
+    class: "wpfy-filter", type: "button", "aria-haspopup": "true", "aria-expanded": "false",
+    dataset: { dropdownToggle: "true" },
+  }, icon("filter"), stateLabel);
+  const stateMenu = el("div", { class: "dropdown-menu", role: "menu" });
   const body = el("tbody", {});
-  const columns = [
-    ["domain", "Domain"], ["flavor", "Flavor"], ["php_version", "PHP"], ["ssl_enabled", "SSL"], ["cache", "Cache"], ["created_at", "Created"],
-  ];
   let sites = [];
-  let sortKey = "domain";
-  let direction = 1;
+  let state = ALL_STATES;
 
-  const headers = columns.map(([key, label]) => {
-    const button = el("button", {
-      class: "btn btn-link p-0 text-reset text-decoration-none",
-      type: "button",
-      text: label,
-      onclick: () => {
-        direction = sortKey === key ? -direction : 1;
-        sortKey = key;
-        render();
-      },
-    });
-    return [key, label, button];
+  // `wireLocalComponents` only sees the toggles present at boot, so a dropdown
+  // a page builds carries its own open handler; the shell's document-level
+  // outside-click and Escape closers still apply.
+  stateToggle.addEventListener("click", (event) => {
+    event.preventDefault();
+    const dropdown = stateToggle.closest(".dropdown");
+    const open = !dropdown.classList.contains("is-open");
+    dropdown.classList.toggle("is-open", open);
+    stateToggle.setAttribute("aria-expanded", String(open));
   });
-  const table = el("table", { class: "table table-vcenter" },
-    el("thead", {}, el("tr", {}, headers.map(([key, label, button]) => el("th", { scope: "col", "aria-sort": "none", dataset: { sortKey: key } }, button)))),
-    body);
-  const card = el("div", { class: "card" },
-    el("div", { class: "card-header" }, el("h3", { class: "card-title", text: "Sites" })),
-    el("div", { class: "card-body border-bottom py-3" },
-      el("div", { class: "row g-2" },
-        el("div", { class: "col-md" }, filter),
-        el("div", { class: "col-md-3" }, flavor))),
-    el("div", { class: "table-responsive" }, table),
-    el("div", { class: "card-footer" }, count));
-  ctx.mount.append(card);
 
-  function sortedFiltered() {
-    const query = text(filter.value).trim();
-    const selectedFlavor = flavor.value;
-    return sites
-      .filter((site) => text(site.domain).includes(query) && (!selectedFlavor || site.flavor === selectedFlavor))
-      .sort((left, right) => {
-        const value = (site) => sortKey === "cache" ? cacheLabel(site) : site[sortKey];
-        return text(value(left)).localeCompare(text(value(right)), undefined, { numeric: true }) * direction;
-      });
+  ctx.mount.append(
+    el("div", { class: "wpfy-toolbar" },
+      el("label", { class: "wpfy-search" }, icon("search"), search),
+      el("div", { class: "dropdown" }, stateToggle, stateMenu)),
+    el("div", { class: "wpfy-table-shell" },
+      el("div", { class: "wpfy-table-scroll" },
+        el("table", { class: "wpfy-table" },
+          el("thead", {}, el("tr", {}, COLUMNS.map((label) => el("th", { scope: "col", text: label })))),
+          body))));
+
+  function selectState(next, label) {
+    state = next;
+    stateLabel.textContent = label;
+    stateToggle.classList.toggle("is-active", Boolean(next));
+    stateToggle.closest(".dropdown").classList.remove("is-open");
+    stateToggle.setAttribute("aria-expanded", "false");
+    render();
+  }
+
+  function renderStateMenu() {
+    const states = [...new Set(sites.map((site) => site.status).filter((value) => value && value !== "—"))].sort();
+    stateMenu.replaceChildren(
+      el("button", { class: "dropdown-item", type: "button", role: "menuitem", text: "All states", onclick: () => selectState(ALL_STATES, "All states") }),
+      ...states.map((value) => el("button", {
+        class: "dropdown-item", type: "button", role: "menuitem", text: value, onclick: () => selectState(value, value),
+      })));
   }
 
   function render() {
-    const visible = sortedFiltered();
-    headers.forEach(([key, label, button]) => {
-      const active = key === sortKey;
-      button.textContent = active ? `${label} ${direction === 1 ? "▲" : "▼"}` : label;
-      button.closest("th").setAttribute("aria-sort", active ? direction === 1 ? "ascending" : "descending" : "none");
-    });
-    if (!sites.length) {
-      body.replaceChildren(el("tr", {}, el("td", { colspan: columns.length },
-        el("div", { class: "empty py-4" },
-          el("p", { class: "empty-title", text: "No sites exist yet." }),
-          el("p", { class: "empty-subtitle text-secondary", text: "Create your first site to start managing it here." }),
-          session.isAdmin ? el("a", { class: "btn btn-primary", href: "/sites/new", dataset: { route: "true" }, text: "Create site" }) : null))));
-      count.textContent = "0 total";
-      return;
-    }
+    const query = search.value.trim().toLowerCase();
+    const visible = sites.filter((site) =>
+      site.domain.toLowerCase().includes(query) && (!state || site.status === state));
     if (!visible.length) {
-      body.replaceChildren(el("tr", {}, el("td", { colspan: columns.length },
-        el("div", { class: "empty py-4" },
-          el("p", { class: "empty-title", text: "No sites match this filter." }),
-          el("p", { class: "empty-subtitle text-secondary", text: "Change the domain or flavor filter and try again." })) )));
-      count.textContent = `0 of ${sites.length}`;
+      body.replaceChildren(emptyRow(COLUMNS.length, "",
+        sites.length ? "No sites match this filter." : "No sites exist yet."));
       return;
     }
     body.replaceChildren(...visible.map((site) => el("tr", {},
-      el("td", {}, el("a", { href: `/site/${encodeURIComponent(site.domain)}`, dataset: { route: "true" }, text: site.domain })),
-      el("td", { text: site.flavor || "–" }),
-      el("td", { text: site.php_version || "–" }),
-      el("td", {}, el("span", { class: `badge ${site.ssl_enabled ? "bg-green-lt text-green" : "bg-secondary-lt"}`, text: site.ssl_enabled ? "Enabled" : "Disabled" })),
-      el("td", { text: cacheLabel(site) }),
-      el("td", { text: formatCreated(site.created_at) }))));
-    count.textContent = visible.length === sites.length ? `${sites.length} total` : `${visible.length} of ${sites.length}`;
+      el("td", { text: site.domain }),
+      el("td", { text: stackLabel(site.flavor) }),
+      el("td", { text: phpLabel(site) }),
+      el("td", { text: site.status }),
+      el("td", { text: site.backup }),
+      el("td", { class: "wpfy-cell-action" },
+        el("a", { href: `/site/${encodeURIComponent(site.domain)}`, dataset: { route: "true" }, text: "Manage" })))));
   }
 
-  filter.addEventListener("input", render);
-  flavor.addEventListener("change", render);
+  search.addEventListener("input", render);
+
   try {
     const payload = await api("/api/sites", { signal: ctx.signal });
     if (ctx.signal.aborted) return;
-    sites = payload.sites || [];
-    const flavors = [...new Set(sites.map((site) => site.flavor).filter(Boolean))].sort();
-    flavor.append(...flavors.map((value) => el("option", { value, text: value })));
+    // Status and backup coverage are per-site probes. The table renders on the
+    // registry alone and fills those two columns in as each probe answers, so a
+    // slow Docker host does not hold the page blank.
+    sites = (payload.sites || []).map((site) => ({ ...site, status: "—", backup: "—" }));
     render();
   } catch (error) {
     if (ctx.signal.aborted) return;
-    body.replaceChildren(el("tr", {}, el("td", { colspan: columns.length, class: "text-danger", text: `Unable to load sites: ${error.message}` })));
-    count.textContent = "Sites unavailable";
+    body.replaceChildren(el("tr", {},
+      el("td", { colspan: COLUMNS.length, class: "text-danger", text: `Unable to load sites: ${error.message}` })));
+    return;
+  }
+
+  // Two probes per site, a few sites at a time: firing all of them at once
+  // drains the panel's request burst and comes back 429, which reads on screen
+  // as a host full of unknown sites. Each batch repaints, so the columns fill
+  // in as the answers arrive.
+  for (let start = 0; start < sites.length; start += PROBE_BATCH) {
+    const batch = sites.slice(start, start + PROBE_BATCH);
+    const probes = await Promise.allSettled(batch.flatMap((site) => [
+      api(`/api/sites/${encodeURIComponent(site.domain)}/health`, { signal: ctx.signal }),
+      api(`/api/sites/${encodeURIComponent(site.domain)}/backups`, { signal: ctx.signal }),
+    ]));
+    if (ctx.signal.aborted) return;
+    batch.forEach((site, index) => {
+      const health = probes[index * 2];
+      const backups = probes[index * 2 + 1];
+      site.status = health.status === "fulfilled" ? statusLabel(health.value.health?.status) : "unknown";
+      site.backup = backups.status === "fulfilled" ? backupLabel(backups.value.backups) : "—";
+    });
+    renderStateMenu();
+    render();
   }
 });
