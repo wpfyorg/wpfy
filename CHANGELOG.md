@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed
+
+- All GitHub Actions workflows (`tests.yml`, `php-images.yml`,
+  `publish-public.yml`, `release-artifacts.yml`). Consequences, stated plainly
+  so nobody rediscovers them at an inconvenient moment: pushes and pull
+  requests no longer run the test suite, the public mirror no longer updates
+  itself on a push to `main` (run `scripts/export-public.sh --push` by hand),
+  PHP images are no longer published automatically, and releases are no longer
+  built or signed by CI. `docs/RELEASE_ARTIFACT_PIPELINE.md` now documents the
+  manual build-validate-sign-publish flow that replaces the workflow, including
+  what the workflow used to enforce that a checklist cannot: an approval
+  separate from the build, a verified prior channel pointer, and a sequence
+  that could not decrease. Tests that asserted on the workflow files went with
+  them.
+- The GitHub configuration that only existed to serve those workflows: the
+  `release` environment on the public repository, its
+  `WPFY_RELEASE_GPG_PRIVATE_KEY` secret and `WPFY_RELEASE_GPG_FINGERPRINT`
+  variable, the `WPFY_RELEASE_REPOSITORY` repository variable, and the
+  `PUBLIC_PUSH_TOKEN` secret that `publish-public.yml` used to push the mirror.
+  A stored signing key or cross-repository write token that nothing consumes is
+  a standing liability rather than a convenience. The signing key itself is
+  unaffected -- it lives in the release owner's password manager and keyring --
+  but `PUBLIC_PUSH_TOKEN` must also be revoked by hand, because deleting a
+  repository secret does not revoke the underlying personal access token.
+
 ## [1.0.0] - 2026-09-09
 
 First stable release. See the release notes for the validation record and the

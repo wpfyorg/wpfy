@@ -1,5 +1,9 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+# PEP 639 `license = "<expression>"` below needs setuptools 77+. Declaring 68
+# here let the first real wheel build resolve 75.8.0 and fail on
+# `project.license`; the manual release flow builds with the pin in
+# docs/RELEASE_ARTIFACT_PIPELINE.md.
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
