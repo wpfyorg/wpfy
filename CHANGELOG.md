@@ -2,9 +2,14 @@
 
 All notable changes to wpfy will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project aims to follow [Semantic Versioning](https://semver.org/) once it leaves beta.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/) from v1.0.0 onward.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-09-09
+
+First stable release. See the release notes for the validation record and the
+five checks that remain unproven.
 
 ### Added
 
@@ -171,6 +176,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   never vendored (so it could not even load), and the Dashboard's
   three.js scene was already dropped from the design per ADR 0039 in
   favor of the 2D chart alone.
+
+- Rotated the updater's trust anchor to
+  `EA1D1AB6229D064171173945A7E40A19848E8699` (`WPFY Release Signing`, ed25519,
+  expires 2028-09-08). The previous anchor's private key was generated into
+  `/tmp` and cleaned before anyone moved it to storage, so only its public half
+  survived and no release could ever be signed with it. Nothing that shipped is
+  invalidated: no release has ever carried a signed manifest, so the old anchor
+  had never verified anything. Hosts pick up the new anchor by re-running the
+  installer, which replaces `/etc/wpfy/update_trust.gpg` unconditionally. Key
+  custody is now written down in `docs/RELEASE_ARTIFACT_PIPELINE.md` so the
+  failure cannot repeat silently.
 
 ### Deprecated
 

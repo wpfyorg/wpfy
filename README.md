@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0-rc7"><img src="https://img.shields.io/github/v/release/wpfyorg/wpfy?include_prereleases&display_name=tag&sort=semver" alt="Current release: v1.0.0-rc7"></a>
+  <a href="https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/wpfyorg/wpfy?display_name=tag&sort=semver" alt="Current release: v1.0.0"></a>
   <a href="https://github.com/wpfyorg/wpfy/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10 or later"></a>
   <a href="https://github.com/wpfyorg/wpfy/blob/main/LICENSE"><img src="https://img.shields.io/github/license/wpfyorg/wpfy" alt="AGPL-3.0-only license"></a>
   <a href="https://docs.docker.com/compose/"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Uses Docker Compose"></a>
@@ -26,7 +26,11 @@
 ![wpfy control panel showing a sanitized local demonstration site](.github/assets/wpfy-panel-overview.jpg)
 
 > [!WARNING]
-> **`v1.0.0-rc7` is a release candidate, not a production-readiness claim.** Focused validation passed. This release adds two-step panel sign-in for TOTP accounts and a dynamically managed UFW rule scoped to the Docker panel-edge network; the public panel port `8642` remains closed. The rc6 Traefik Docker-socket-proxy allowlist (ADR 0034) was verified live on Linux — reachable reads, POST mutation refused — along with the install path and checksum gate, ufw against operator-authored rules, `DOCKER-USER` ban placement, and diagnostics redaction. Still unvalidated: IPv6 firewall paths, refusal of an external-origin connection by a ban, provider-S3, real systemd timers, destructive shared-stack mutations, and an external scanner run. Start on a fresh or disposable VPS, read the [safety model](#safety-and-isolation), and [report problems](https://github.com/wpfyorg/wpfy/issues/new/choose). See the [release notes](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0-rc7) and [roadmap](ROADMAP.md) for open release work.
+> **`v1.0.0` is the first stable release. It is not a claim that every path has been exercised.** Validated live on clean Ubuntu 24.04 hosts, across two machines where an external origin was needed: the Traefik Docker-socket-proxy allowlist (ADR 0034, POST mutation refused), the install path and its checksum gate, ufw against operator-authored rules, diagnostics redaction, the IPv6 firewall paths, an organically triggered IPv6 ban refusing a real external client, systemd cron and backup timers including their failure paths, destructive shared-stack mutations (`stack remove`, `stack purge --force`, `pull --all`), and a full 65535-port external scan showing only 22, 80 and 443 open.
+>
+> Five things remain unproven, and none of them are hidden by this version number: real-provider S3 interoperability, scrypt saturation under distributed load, an IPv4 external-origin ban (only the IPv6 case was proven), the `wpfy stack install` refusal of an existing IPv4-only edge network, and the domainless panel bind on a dual-stack host. wpfy has also **not** had an independent security audit or penetration test.
+>
+> Start on a fresh or disposable VPS, read the [safety model](#safety-and-isolation), and [report problems](https://github.com/wpfyorg/wpfy/issues/new/choose). See the [release notes](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0) and [roadmap](ROADMAP.md) for open work.
 
 ## Why wpfy?
 
@@ -58,20 +62,20 @@ Built for developers and WordPress server administrators who operate their own U
 - A domain whose DNS can point at the VPS before you enable TLS.
 - Outbound access to GitHub, image registries, Let’s Encrypt, and public-IP services.
 
-### Install the current release candidate
+### Install
 
 Review the installer, pin the immutable release tag, and let the installer verify the downloaded source archive with the checksum published for the release:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/wpfyorg/wpfy/v1.0.0-rc7/install.sh
+curl -fsSLO https://raw.githubusercontent.com/wpfyorg/wpfy/v1.0.0/install.sh
 less install.sh
 
-sudo WPFY_REF=v1.0.0-rc7 \
-  WPFY_SOURCE_SHA256=<paste the SHA-256 from the v1.0.0-rc7 release page> \
+sudo WPFY_REF=v1.0.0 \
+  WPFY_SOURCE_SHA256=<paste the SHA-256 from the v1.0.0 release page> \
   bash install.sh
 ```
 
-Take the checksum from the [v1.0.0-rc7 release](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0-rc7) — it is the official source-archive SHA-256 for that tag, and pasting one from an earlier release will correctly abort the install. The installer logs to `/var/log/wpfy/install.log`; `--dry-run`, `--verbose`, and `--no-color` are available when needed.
+Take the checksum from the [v1.0.0 release](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0) — it is the official source-archive SHA-256 for that tag, and pasting one from an earlier release will correctly abort the install. The installer logs to `/var/log/wpfy/install.log`; `--dry-run`, `--verbose`, and `--no-color` are available when needed.
 
 The installer also places the updater's public trust anchor at
 `/etc/wpfy/update_trust.gpg` with root ownership. Updater release manifests and
@@ -287,7 +291,7 @@ Important limits:
 
 - Docker-daemon access and Traefik’s Docker socket access are host-level trust boundaries. A Docker or host compromise defeats per-site isolation.
 - wpfy has **not** had an independent security audit or penetration test.
-- RC6’s release validation is incomplete; do not infer production readiness from local tests or CI alone.
+- Release validation is broad but not exhaustive; do not infer production readiness from local tests or CI alone. The [known limitations](#known-limitations) name what remains unproven.
 - Hosting mutually untrusted tenants on a shared host is out of scope during beta.
 
 Read [SECURITY.md](SECURITY.md) before production use or security testing.
@@ -319,8 +323,14 @@ Remote deletion and pruning are explicit operations. wpfy manages its own object
 
 ## Known limitations
 
-- This is beta software. Interfaces and behavior may change before a final v1.0.0 release.
-- RC6’s panel auth/authz/HTTP-hardening surface, the Traefik Docker-socket-proxy allowlist (ADR 0034, including POST-mutation refusal), the install path and its checksum gate, ufw against operator-authored rules, `DOCKER-USER` ban placement, and diagnostics redaction have all been verified live on a clean Ubuntu 24.04 host. Still unvalidated: the IPv6 firewall paths (the validation host has no global IPv6), refusal of an external-origin connection by a ban (`DOCKER-USER` hooks `FORWARD`, which same-host traffic never traverses), provider-S3, real systemd timers, destructive shared-stack mutations, and an external scanner run; see the [release notes](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0-rc6) for the remaining gates.
+- Interfaces and behavior follow semantic versioning from v1.0.0 onward. Breaking changes wait for a major release.
+- Verified live on clean Ubuntu 24.04 hosts: the panel auth/authz/HTTP-hardening surface, the Traefik Docker-socket-proxy allowlist (ADR 0034, including POST-mutation refusal), the install path and its checksum gate, ufw against operator-authored rules, `DOCKER-USER` ban placement, diagnostics redaction, the IPv6 firewall paths and client-identity chain, an organically triggered IPv6 ban that refused a real external client (packet counters rising, IPv4 unaffected, unban restoring access), systemd cron and backup timers including their failure paths, destructive shared-stack mutations, and a full 65535-port scan from an unrelated host.
+- Still unproven, and tracked for a later release:
+  - **Real-provider S3.** Interoperability needs credentials for an actual S3 provider; local tests do not substitute.
+  - **scrypt saturation.** Needs distributed load the validation hosts cannot generate.
+  - **IPv4 external-origin bans.** The 2026-09-01 run proved an IPv6 ban holds and does not leak into IPv4; it never banned an IPv4 source.
+  - **`wpfy stack install` exit-3 refusal** of an existing IPv4-only edge network was never triggered on Docker 29.7.2.
+  - **Domainless panel bind on a dual-stack host.** `validate_panel_edge_bind`'s IPv6 branch is no longer dead code but was not exercised live.
 - `wpfy stack migrate` does not migrate host-installed WordPress stacks in v1.
 - The MySQLTuner helper is skipped until a vetted pinned image exists.
 - phpMyAdmin, Adminer, and Composer helpers are pull-only; they do not create a public dashboard.
@@ -330,7 +340,7 @@ See [ROADMAP.md](ROADMAP.md) for planned hardening and future work. Planned item
 
 ## Documentation and support
 
-- [Release notes](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0-rc7) for rc7 provenance, validation, and known deferred checks.
+- [Release notes](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0) for v1.0.0 provenance, validation, and known deferred checks.
 - [Roadmap](ROADMAP.md) for beta hardening and v2 candidates.
 - [Security policy](SECURITY.md) for private vulnerability reporting and threat-model boundaries.
 - [Bug report](https://github.com/wpfyorg/wpfy/issues/new?template=bug_report.md) for reproducible problems. Redact domains, IPs, tokens, passwords, and `.env` contents.
