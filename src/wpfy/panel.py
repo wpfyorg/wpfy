@@ -105,8 +105,8 @@ _MAX_LOG_LINES = 2000
 #
 # Measured cold boot (index.html, landing on /dashboard, admin session):
 #   static: index.html, panel.css, qrcode.min.js, panel.js,
-#           page-dashboard.js (lazy-loaded page modules and three.js are
-#           fetched only when their routes/visualization are used) = 5
+#           page-dashboard.js (lazy-loaded page modules are fetched
+#           only when their routes are used) = 5
 #   api:    setup/status, auth/me, stream (SSE open), overview (chip),
 #           system/services (chip), jobs (chip), events, overview (page),
 #           sites (page)                                            = 9
@@ -137,7 +137,8 @@ _SITE_MANAGER_ALLOWED_ACTIONS = frozenset({
     "auth.me", "auth.logout", "auth.totp.enable", "auth.totp.disable", "auth.totp.cancel",
     "auth.profile.update", "auth.preferences.read", "auth.preferences.update",
     "auth.password.change", "auth.sessions.list", "auth.sessions.revoke",
-    "site.list", "job.list", "job.read", "event.list", "event.stream",
+    "site.list", "site.health.list", "site.backup.latest", "job.list", "job.read",
+    "event.list", "event.stream",
 })
 
 _TRUSTED_EDGE_LOCK = threading.Lock()
@@ -1132,6 +1133,56 @@ def api_site_health(domain: str) -> dict:
     """Api site health."""
     _known_domain(domain)
     return {"health": asdict(site_health(domain))}
+
+
+def api_sites_health(allowed: set[str] | None = None) -> dict:
+    """Api sites health (aggregate: one call instead of one per site).
+
+    `allowed` scopes the probe itself, not just the response: site_health()
+    runs docker inspect and an nginx config test per site, so filtering after
+    the loop would make a manager pay for every site on the host to read the
+    one they are assigned.
+    """
+    entries = []
+    for site in api_sites()["sites"]:
+        domain = site.get("domain", "")
+        if allowed is not None and domain not in allowed:
+            continue
+        try:
+            status = site_health(domain).status
+        except Exception:
+            # One unreadable site must not blank the whole dashboard. The
+            # client counts "unknown" apart from "needs attention" precisely
+            # so a probe failure is never reported as a broken site.
+            status = "unknown"
+        entries.append({"domain": domain, "status": status})
+    return {"health": entries}
+
+
+def api_sites_backups_latest(allowed: set[str] | None = None) -> dict:
+    """Api sites latest backup (aggregate: one call instead of one per site).
+
+    Only the newest archive per site, which is all the Dashboard's restore-point
+    rows read. Sites with no archive are omitted rather than sent as nulls, and
+    `allowed` scopes the directory walk itself for the same reason
+    api_sites_health() scopes the probe.
+    """
+    entries = []
+    for site in api_sites()["sites"]:
+        domain = site.get("domain", "")
+        if allowed is not None and domain not in allowed:
+            continue
+        try:
+            newest = max((int(archive.stat().st_mtime) for archive in list_backup_archives(domain)),
+                         default=None)
+        except OSError:
+            # An unreadable backup directory means "nothing to show for this
+            # site", never a failed dashboard.
+            continue
+        if newest is not None:
+            entries.append({"domain": domain, "modified_at": newest})
+    entries.sort(key=lambda entry: entry["modified_at"], reverse=True)
+    return {"backups": entries}
 
 
 def api_site_diagnostics(domain: str) -> dict:
@@ -2352,7 +2403,7 @@ def _put_auth_profile(principal, match, query, body):
 
 
 def _get_auth_preferences(principal, match, query, body):
-    return 200, panel_preferences.get_preferences(principal["username"])
+    return 200, asdict(panel_preferences.get_preferences(principal["username"]))
 
 
 def _put_auth_preferences(principal, match, query, body):
@@ -2360,7 +2411,7 @@ def _put_auth_preferences(principal, match, query, body):
         preferences = panel_preferences.put_preferences(principal["username"], body)
     except ValueError as exc:
         raise PanelError(400, str(exc)) from exc
-    return 200, preferences
+    return 200, asdict(preferences)
 
 
 def _post_auth_password(principal, match, query, body):
@@ -2487,6 +2538,12 @@ def _get_sites(principal, match, query, body):
         assigned = set(principal.get("sites") or ())
         payload["sites"] = [site for site in payload["sites"] if site.get("domain") in assigned]
     return 200, payload
+def _get_sites_health(principal, match, query, body):
+    allowed = set(principal.get("sites") or ()) if _principal_is_manager(principal) else None
+    return 200, api_sites_health(allowed)
+def _get_sites_backups_latest(principal, match, query, body):
+    allowed = set(principal.get("sites") or ()) if _principal_is_manager(principal) else None
+    return 200, api_sites_backups_latest(allowed)
 def _get_metrics(principal, match, query, body):
     scope = (query.get("scope") or [metrics.HOST_SCOPE])[0]
     range_key = (query.get("range") or [""])[0]
@@ -3754,6 +3811,12 @@ _ROUTES = (
     Route("GET", re.compile(r"^/api/update/check$"), _get_update_check, RouteMeta("system.update.check", "system")),
     Route("GET", re.compile(r"^/api/sites$"), _get_sites, RouteMeta("site.list", "system")),
     Route("POST", re.compile(r"^/api/sites$"), _post_create_site, RouteMeta("site.create", "system", True)),
+    # Must precede the ^/api/sites/(?P<domain>[^/]+)$ family below: that
+    # pattern's [^/]+ would otherwise swallow the literal "health" segment
+    # as a domain name, since the router takes the first pattern match.
+    Route("GET", re.compile(r"^/api/sites/health$"), _get_sites_health, RouteMeta("site.health.list", "system")),
+    Route("GET", re.compile(r"^/api/sites/backups/latest$"), _get_sites_backups_latest,
+          RouteMeta("site.backup.latest", "system")),
     Route("GET", re.compile(r"^/api/metrics$"), _get_metrics, RouteMeta("system.metrics", "system")),
     Route("GET", re.compile(r"^/api/metrics/latest$"), _get_metrics_latest, RouteMeta("system.metrics", "system")),
     Route("GET", re.compile(r"^/api/system/services$"), _get_system_services, RouteMeta("system.services", "system")),
@@ -3964,6 +4027,17 @@ def make_panel_handler(config: PanelConfig, *, allow_remote_run_token: bool = Fa
         def _close_if_body_unread(self) -> None:
             if self._request_body_read:
                 return
+            # A chunked request carries framing bytes this server never decodes,
+            # and Content-Length is absent or untrustworthy alongside it. There
+            # is no offset to resume from, so the connection cannot be reused:
+            # BaseHTTPRequestHandler would otherwise read its next request line
+            # straight out of the leftover chunk framing. Behind Traefik, which
+            # pools connections to its backend, those leftovers would prefix a
+            # different tenant's request.
+            coding = self.headers.get("Transfer-Encoding")
+            if coding is not None and coding.strip().lower() != "identity":
+                self.close_connection = True
+                return
             value = self.headers.get("Content-Length")
             if value is None:
                 return
@@ -4073,6 +4147,22 @@ def make_panel_handler(config: PanelConfig, *, allow_remote_run_token: bool = Fa
             return principal
 
         def _content_length(self, *, required: bool = False) -> int:
+            # The panel decodes no transfer coding, so a chunked body would be
+            # measured as length 0 and the request handled as though it carried
+            # none -- the request-smuggling primitive. Refuse the framing rather
+            # than silently mis-frame it. RFC 9112 nominates 501 for a transfer
+            # coding the server cannot handle, but this handler reports any
+            # status >= 500 as a redacted internal error, which would tell the
+            # operator the panel broke when in fact the request did. 4xx keeps
+            # the cause legible, which matters more here than the exact code.
+            coding = self.headers.get("Transfer-Encoding")
+            # `identity` means "no transfer coding applied", so the body is
+            # framed by Content-Length like any other and nothing is left
+            # unread. Refusing it would be wrong, and calling it chunked in the
+            # error would be wrong twice.
+            if coding is not None and coding.strip().lower() != "identity":
+                self.close_connection = True
+                raise PanelError(400, f"unsupported Transfer-Encoding: {coding.strip()}")
             value = self.headers.get("Content-Length")
             if value is None:
                 if required:
@@ -4371,7 +4461,14 @@ def make_panel_server(config: PanelConfig) -> ThreadingHTTPServer:
             validate_loopback_host(config.host)
         except ValueError:
             panel_exposure.validate_edge_bind(config.host)
-            if config.host != panel_exposure.public_bind_address():
+            # A NAT'd host cannot resolve its own public address here either --
+            # that already failed loudly wherever this config's host came from,
+            # so a repeat failure just means "not a match", not a crash.
+            try:
+                resolved = panel_exposure.public_bind_address()
+            except RuntimeError:
+                resolved = None
+            if config.host != resolved:
                 raise ValueError(
                     f"the self-signed certificate belongs to this host's public address, "
                     f"not {config.host}; run: wpfy panel --public"

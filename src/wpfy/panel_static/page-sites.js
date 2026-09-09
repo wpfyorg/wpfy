@@ -1,4 +1,4 @@
-import { registerPage, el, icon, api, session, emptyRow } from "./panel.js";
+import { registerPage, el, icon, api, session, emptyRow, zonedOptions, zonedDayOffset } from "./panel.js";
 
 const COLUMNS = ["Domain", "Stack", "PHP", "Status", "Backup", "Action"];
 const ALL_STATES = "";
@@ -34,12 +34,10 @@ function backupLabel(backups) {
   const newest = Math.max(...backups.map((backup) => Number(backup.modified_at) || 0));
   if (!newest) return "—";
   const date = new Date(newest * 1000);
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  const days = Math.floor((midnight.getTime() - date.getTime()) / 86_400_000) + 1;
+  const days = zonedDayOffset(date);
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
-  return date.toLocaleDateString();
+  return date.toLocaleDateString([], zonedOptions());
 }
 
 registerPage("sites", async (ctx) => {

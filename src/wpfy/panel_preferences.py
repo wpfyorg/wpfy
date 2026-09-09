@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -16,6 +17,15 @@ DENSITIES = frozenset({"comfortable", "compact"})
 LANDINGS = frozenset({"dashboard", "sites", "events"})
 _FIELDS = frozenset({"theme", "timezone", "event_density", "default_landing"})
 _LOCK = threading.RLock()
+
+
+@dataclass(frozen=True, slots=True)
+class Preferences:
+    """Per-account control-panel presentation preferences."""
+    theme: str
+    timezone: str
+    event_density: str
+    default_landing: str
 
 
 def preferences_path() -> Path:
@@ -53,23 +63,24 @@ def host_timezone() -> str:
     return "UTC"
 
 
-def default_preferences() -> dict[str, str]:
-    return {
-        "theme": "system",
-        "timezone": host_timezone(),
-        "event_density": "comfortable",
-        "default_landing": "dashboard",
-    }
+def default_preferences() -> Preferences:
+    return Preferences(
+        theme="system",
+        timezone=host_timezone(),
+        event_density="comfortable",
+        default_landing="dashboard",
+    )
 
 
-def get_preferences(username: str) -> dict[str, str]:
+def get_preferences(username: str) -> Preferences:
     username = _validate_username(username)
     with _LOCK:
         payload = _read_store()
         saved = payload.get("users", {}).get(username)
         if not isinstance(saved, dict):
             return default_preferences()
-        result = default_preferences()
+        defaults = default_preferences()
+        result = {field: getattr(defaults, field) for field in _FIELDS}
         for field in _FIELDS:
             value = saved.get(field)
             if isinstance(value, str):
@@ -80,7 +91,7 @@ def get_preferences(username: str) -> dict[str, str]:
             return default_preferences()
 
 
-def put_preferences(username: str, values: dict) -> dict[str, str]:
+def put_preferences(username: str, values: dict) -> Preferences:
     username = _validate_username(username)
     saved = _validate(values)
     with _LOCK:
@@ -89,13 +100,13 @@ def put_preferences(username: str, values: dict) -> dict[str, str]:
         if not isinstance(users, dict):
             users = {}
             payload["users"] = users
-        users[username] = saved
+        users[username] = {field: getattr(saved, field) for field in _FIELDS}
         payload["version"] = 1
         _write_store(payload)
-    return dict(saved)
+    return saved
 
 
-def _validate(values: dict) -> dict[str, str]:
+def _validate(values: dict) -> Preferences:
     if not isinstance(values, dict) or set(values) != _FIELDS:
         raise ValueError("preferences require theme, timezone, event_density, and default_landing")
     if values.get("theme") not in THEMES:
@@ -111,10 +122,12 @@ def _validate(values: dict) -> dict[str, str]:
         ZoneInfo(timezone_name)
     except (ZoneInfoNotFoundError, ValueError):
         raise ValueError("timezone must be an IANA timezone") from None
-    return {
-        field: str(values[field])
-        for field in ("theme", "timezone", "event_density", "default_landing")
-    }
+    return Preferences(
+        theme=str(values["theme"]),
+        timezone=str(values["timezone"]),
+        event_density=str(values["event_density"]),
+        default_landing=str(values["default_landing"]),
+    )
 
 
 def _validate_username(username: str) -> str:

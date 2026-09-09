@@ -409,6 +409,11 @@ textarea.form-control{min-height:100px;padding-block:9px;resize:vertical}.form-s
 .table th,.table td{padding:0 10px;border-bottom:1px solid var(--wpfy-border);text-align:left;vertical-align:middle}
 .table th{height:34px;background:var(--wpfy-band);color:var(--wpfy-muted);font-size:var(--wpfy-fs-micro);font-weight:700;letter-spacing:0;text-transform:uppercase;white-space:nowrap}
 .table td{height:40px}
+/* The account's `event_density` preference. `comfortable` is the default row
+   height above; `compact` only tightens the event log, which is the one table
+   an operator scrolls by the hundred. */
+:root[data-density="compact"] .wpfy-page--events .table th{height:26px}
+:root[data-density="compact"] .wpfy-page--events .table td{height:30px}
 .table tbody tr:last-child td{border-bottom:0}.table-vcenter td{vertical-align:middle}.card-table{margin:0}.table-striped tbody tr:nth-child(even){background:color-mix(in srgb,var(--wpfy-canvas) 45%,transparent)}
 
 /* Navigation tabs (legacy underline form; site detail uses .wpfy-pill-tabs) */

@@ -165,6 +165,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   uses and caches the result, then points the operator at
   `wpfy update --check` on the host. The panel exposes no apply or
   rollback action for updates.
+- Removed the vendored three.js bundle (`three.module.js`,
+  `three.LICENSE`, `three.PROVENANCE.md`) from `panel_static/`. It was
+  never wired into `index.html`, imported a `three.core.js` that was
+  never vendored (so it could not even load), and the Dashboard's
+  three.js scene was already dropped from the design per ADR 0039 in
+  favor of the 2D chart alone.
 
 ### Deprecated
 
@@ -270,6 +276,115 @@ independent installer review were not performed.
 
 ### Fixed
 
+- The panel refuses to publish itself on a bare public address the host cannot
+  actually bind. `public_bind_address()` took whatever `detect_public_ips()`
+  reported and checked only its format, so on any provider using 1:1 NAT --
+  AWS, GCP, Azure, Oracle -- `wpfy panel --public` and
+  `wpfy panel expose --no-domain` died with a bare
+  `OSError: [Errno 99] Cannot assign requested address`, because the elastic
+  address is never on the instance's NIC. Each candidate is now bind-probed
+  (a real socket bound to port 0, `EADDRNOTAVAIL` meaning "not local") and a
+  NAT'd host is refused with the cause and the remedy: expose the panel with a
+  domain instead. Behaviour is unchanged on a host whose public address really
+  is local. The probe attempts the bind rather than predicting it from
+  interface tables, for the same reason the backup destination guard writes a
+  probe file rather than trusting `os.access()`.
+- A failed systemd unit install no longer leaves an enabled unit with no file.
+  `systemctl enable --now` enables and then starts, so it can create the
+  `*.wants` symlink and still fail on the start; the caller then removed the
+  unit file and left the symlink pointing at nothing, visible in
+  `systemctl list-unit-files` and again on the next boot. `install_units()` now
+  snapshots what was on disk, and on a failed enable disables only the timers
+  whose unit file this call created, restores the definitions it overwrote, and
+  reloads -- so a transient failure while *updating* a live schedule no longer
+  deletes the working units or cancels a timer that was already running. Fixed
+  in the shared helper, so the panel service and the backup timer are both
+  covered. The bug predates
+  this release, but `wpfy panel expose --domain` installing the panel service
+  itself means it is now reachable without an explicit service command.
+- `Transfer-Encoding: identity` is no longer refused as though it were chunked.
+  `identity` means no transfer coding was applied, so the body is framed by
+  `Content-Length` and nothing is left unread. The check is now value-aware and
+  the error names the coding it actually rejected.
+- A backup schedule no longer accepts a destination it cannot write. The time
+  and weekday were validated before a schedule was installed; the destination
+  was not, so `wpfy backup schedule daily --time 03:30 --path /proc/nope`
+  reported `schedule: enabled daily at 03:30` and wrote
+  `ExecStart=... --path /proc/nope` into the systemd unit. The run then failed
+  every night at the scheduled hour with `destination copy failed` -- where
+  nobody is looking -- and because the archive is created locally before the
+  destination copy is attempted, the disk filled with archives while the
+  backups appeared to be going somewhere else. `install_schedule()` now refuses
+  a destination that is relative, is not a directory, or cannot be written,
+  guarded there rather than in the CLI because the panel installs schedules
+  through the same function. The check creates the directory and writes a probe
+  file instead of asking `os.access()`: as root that call answers "writable" for
+  read-only mounts and virtual filesystems alike, and it accepted `/proc/nope`
+  on a real host. Found by live validation on 2026-09-08.
+- `wpfy panel expose --domain` now installs the panel service itself instead of
+  printing `required next: wpfy panel service install`. It already installed the
+  other host prerequisites (ufw, fail2ban, cron timers), so the service was the
+  one piece of "expose the panel" left to the operator -- and skipping it left a
+  router with no backend: the domain answered 502, and Traefik served its
+  self-signed default certificate until ACME finished, which reads as a broken
+  panel serving the wrong TLS rather than a missing follow-up command. The setup
+  link expose prints is single-use and expires in an hour, so an operator who
+  missed the follow-up could spend the credential against an endpoint that was
+  never reachable. `--no-install` still skips it, and a failed install is
+  reported as a `WARN panel service:` line with the original `required next`
+  hint rather than being claimed as success. The setup grant is still minted
+  when the service could not be installed: the domainless mode mints one with no
+  service at all, and a host without systemd must keep the same first-run path.
+- Request smuggling: a request declaring `Transfer-Encoding: chunked` with no
+  `Content-Length` desynchronised the panel's connection. `_close_if_body_unread`
+  and `_content_length` consulted only `Content-Length`, and `panel.py` had no
+  `Transfer-Encoding` handling at all, so such a request was judged to carry no
+  body: the panel answered, never marked the connection for closing, and left
+  the chunk framing in the socket, where `BaseHTTPRequestHandler` parsed it as
+  the next request line and sent an unprompted second response. Behind Traefik,
+  which pools connections to its backend, one caller's leftover bytes could
+  prefix another caller's request. The same gap meant a chunked POST was handled
+  as though it carried an empty JSON body rather than being refused. The panel
+  decodes no transfer coding, so it now refuses the framing outright (400,
+  "chunked request bodies are not supported") and stops reusing a connection
+  whose framing it cannot resume from. 400 rather than RFC 9112's 501 because
+  this handler reports any status >= 500 as a redacted internal error, which
+  would blame the panel for a malformed request. No client is affected:
+  `apiUpload` posts a `File`, for which `fetch` sets `Content-Length`. Found by
+  firing `tests/traefik-panel-desync.sh`'s six vectors at the real panel for the
+  first time; three of the six desynchronised it.
+- Account presentation preferences are now applied at boot. `timezone`,
+  `event_density` and `default_landing` were saved by `/api/auth/preferences`
+  and then read by nothing: only `theme` was ever applied, and only as a side
+  effect of opening Account settings. `boot()` and the first-run
+  `finishSetup()` now read the account's preferences before the first render
+  and apply all four -- the theme, a `data-density` attribute on the document
+  element (the event log's compact row height), the saved timezone, and the
+  landing page, which decides where a bare `/` goes while a deep link the
+  operator followed still wins. Every `toLocale*()` call in the panel routes
+  through a new `zonedOptions()` helper so one saved zone moves the Dashboard,
+  Events, Operations and Sites timestamps together; a zone name the browser's
+  own ICU rejects falls back to local time instead of throwing on every
+  timestamp. Saving on the Account page applies immediately rather than on the
+  next sign-in. `src/wpfy/panel_static/panel.js`.
+- The site Services & diagnostics tab no longer re-runs its checks once per
+  event. A single operation emits several events (queued, running, finished)
+  and each one fired both a service read and a full diagnostics run; the burst
+  is now coalesced into one refresh on the trailing edge.
+  `src/wpfy/panel_static/site-tab-services.js`.
+- Cancelling a site Settings edit no longer keeps the typed-but-discarded
+  value. The edit card's form controls (`configPhp`, the PHP fields, deny IPs,
+  UA blocks, basic auth, `cloudflareOnly`, `loginRate`, `fail2ban`, cache
+  selects, the nginx snippet, etc.) are long-lived DOM nodes reused across
+  renders, so Cancel and Save ran identical code and a cancelled edit stayed
+  live in the element — visible on the read-only card and submitted by a
+  later, unrelated save. Entering a section (the card's `Edit` button, or
+  switching tabs inside the edit card) now snapshots that section's controls
+  by walking `editFields()`'s returned `[label, control]` pairs/groups and
+  collecting every `input`/`select`/`textarea` at any nesting depth (plain
+  controls and wrapped ones like `checkboxField`'s `<label>` alike); Cancel
+  restores that snapshot before redrawing, Save discards it and keeps the
+  edited values as before. `src/wpfy/panel_static/site-tab-settings.js`.
 - Installer rollback no longer strands the active release's Python
   environment. When a repeated bootstrap stages a release that shares the
   previous release's venv, the release-local editable reinstall repoints that
@@ -303,6 +418,28 @@ independent installer review were not performed.
   matches the still-enforced router and a retry converges. When the panel is
   exposed but wpfy does not recognize the router at all, the disable refuses
   with 409 naming the cause instead of silently dropping the credential.
+- The dashboard no longer fans out one request per site, twice. Loading it
+  cost 2+2N requests -- `/api/sites` plus a `GET /api/sites/{domain}/health`
+  per site, then `/api/sites` again plus a
+  `GET /api/sites/{domain}/backups` per site -- which could 429 an operator's
+  own cold boot against the panel's 20-burst rate limiter once they had around
+  a dozen sites. Added `GET /api/sites/health`, returning
+  `{"health": [{"domain", "status"}, ...]}` for every site in one call with the
+  same per-domain `status` string the existing per-site endpoint returns (a
+  site whose health check raises reports `"unknown"` rather than failing the
+  whole response), and `GET /api/sites/backups/latest`, returning
+  `{"backups": [{"domain", "modified_at"}, ...]}` newest-first with sites that
+  have no archive omitted. Both carry the same manager scoping as
+  `GET /api/sites`, and both apply it to the work itself rather than to the
+  response -- `site_health()` runs a docker inspect and an nginx config test
+  per site, so filtering afterwards would have made a manager pay for every
+  site on the host to read the one they are assigned. Both are separate actions
+  from their per-domain counterparts on purpose: reusing `site.backup.list` or
+  `site.health` would have granted a manager the per-domain routes without a
+  domain check. The per-site endpoints are unchanged. Panel-preferences
+  (`panel_preferences.py`) now passes a frozen `Preferences` dataclass
+  internally instead of a bare dict; the `/api/auth/preferences` wire format
+  is unchanged.
 
 First validation run on an IPv6-capable host. Both fixes below are in code
 paths that only render when the host has global IPv6, so an IPv4-only host

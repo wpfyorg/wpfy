@@ -566,7 +566,7 @@ export function formatBytes(bytes) {
 export function formatTime(value) {
   if (!value) return "–";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString([], zonedOptions());
 }
 
 export const sleep = (ms, signal) => new Promise((resolve, reject) => {
@@ -772,10 +772,19 @@ export function applyTheme(value) {
   else root.setAttribute("data-theme", preference);
 }
 
+function syncThemeControl(value) {
+  $("theme-control")?.querySelectorAll("button").forEach((button) => {
+    const active = normalizeTheme(button.dataset.theme) === value;
+    button.classList.toggle("btn-primary", active);
+    button.setAttribute("aria-checked", String(active));
+  });
+}
+
 export function setThemePreference(value) {
   const preference = normalizeTheme(value);
   localStorage.setItem("wpfy-panel-theme", preference);
   applyTheme(preference);
+  syncThemeControl(preference);
   return preference;
 }
 
@@ -784,22 +793,92 @@ function initTheme() {
   const stored = normalizeTheme(rawStored);
   if (rawStored === "auto") localStorage.setItem("wpfy-panel-theme", "system");
   applyTheme(stored);
-  const control = $("theme-control");
-  const sync = (value) => control?.querySelectorAll("button").forEach((button) => {
-    const active = normalizeTheme(button.dataset.theme) === value;
-    button.classList.toggle("btn-primary", active);
-    button.setAttribute("aria-checked", String(active));
-  });
-  sync(stored);
-  control?.querySelectorAll("button").forEach((button) => {
-    button.addEventListener("click", () => {
-      const value = button.dataset.theme;
-      sync(setThemePreference(value));
-    });
+  syncThemeControl(stored);
+  $("theme-control")?.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => setThemePreference(button.dataset.theme));
   });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     if (normalizeTheme(localStorage.getItem("wpfy-panel-theme") || "system") === "system") applyTheme("system");
   });
+}
+
+/* ---- account preferences ---- */
+
+/* The account stores four presentation settings. Until boot read them back,
+   only `theme` was ever applied -- and only as a side effect of opening Account
+   settings; timezone, event density and the landing page were written to disk
+   and then ignored for the life of the session. */
+const DEFAULT_PREFERENCES = {
+  theme: "system", timezone: "", event_density: "comfortable", default_landing: "dashboard",
+};
+let preferences = { ...DEFAULT_PREFERENCES };
+
+/* The server validates the name against the zoneinfo database on the host; the
+   browser's own ICU can still disagree, and an unknown zone throws on every
+   format call. A zone the browser rejects means local time, not a broken page. */
+function usableTimeZone(name) {
+  if (!name) return "";
+  try {
+    new Intl.DateTimeFormat([], { timeZone: name });
+    return name;
+  } catch (error) {
+    return "";
+  }
+}
+
+/* Every toLocale*() call in the panel routes through this, so the saved zone
+   moves all of them at once instead of each page growing its own copy. */
+export function zonedOptions(extra = {}) {
+  return preferences.timezone ? { ...extra, timeZone: preferences.timezone } : extra;
+}
+
+/**
+ * Whole days between the calendar day `date` falls on and today's, both read in
+ * the account's chosen timezone.
+ *
+ * `new Date()` + `setHours(0, 0, 0, 0)` gives the *browser's* midnight, which is
+ * the wrong boundary whenever the account timezone differs from the machine's:
+ * either side of either midnight, a row from the chosen zone's previous day was
+ * labelled with a bare current-day clock, or today's row was labelled
+ * "yesterday". Rendering already honours the preference through
+ * `zonedOptions()`; the boundary has to as well or the two disagree.
+ *
+ * Reading the parts back out of the formatter is how you get a calendar date in
+ * another zone without a date library: there is no `getFullYear(timeZone)`.
+ * `Date.UTC` is then just arithmetic on that y/m/d triple -- it never converts
+ * anything, so no second offset is applied.
+ */
+export function zonedDayOffset(date, now = new Date()) {
+  const dayIndex = (value) => {
+    const parts = new Intl.DateTimeFormat("en-US", zonedOptions({
+      year: "numeric", month: "2-digit", day: "2-digit",
+    })).formatToParts(value);
+    const field = (type) => Number(parts.find((part) => part.type === type)?.value);
+    return Math.floor(Date.UTC(field("year"), field("month") - 1, field("day")) / 86_400_000);
+  };
+  return dayIndex(now) - dayIndex(date);
+}
+
+export function accountPreferences() {
+  return { ...preferences };
+}
+
+export function applyPreferences(values) {
+  const merged = { ...DEFAULT_PREFERENCES, ...(values || {}) };
+  merged.timezone = usableTimeZone(merged.timezone);
+  preferences = merged;
+  setThemePreference(merged.theme);
+  document.documentElement.dataset.density = merged.event_density === "compact" ? "compact" : "comfortable";
+  return accountPreferences();
+}
+
+async function loadPreferences() {
+  try {
+    applyPreferences(await api("/api/auth/preferences"));
+  } catch (error) {
+    // A panel that cannot read its presentation settings still has to render.
+    applyPreferences(null);
+  }
 }
 
 /* ---- navigation ---- */
@@ -1426,7 +1505,9 @@ async function finishSetup() {
   applyPrincipal();
   showApp();
   startStream();
-  await Promise.all([refreshVersionChip(), refreshHealthChip(), refreshJobsChip()]);
+  // The account the operator just created already has server-side defaults --
+  // the host timezone among them -- so read them here too, not only on boot().
+  await Promise.all([loadPreferences(), refreshVersionChip(), refreshHealthChip(), refreshJobsChip()]);
   // Fire-and-forget: the update chip must not delay initial routing, and
   // refreshUpdateIndicator() handles its own failures.
   void refreshUpdateIndicator();
@@ -1617,11 +1698,17 @@ async function boot() {
     applyPrincipal();
     showApp();
     startStream();
-    await Promise.all([refreshVersionChip(), refreshHealthChip(), refreshJobsChip()]);
+    // Preferences are awaited, not fired and forgotten: they decide the theme,
+    // the row density and which page "/" lands on, and applying them after the
+    // first render would repaint the panel under the operator.
+    await Promise.all([loadPreferences(), refreshVersionChip(), refreshHealthChip(), refreshJobsChip()]);
     // Fire-and-forget: the update chip must not delay initial routing, and
     // refreshUpdateIndicator() handles its own failures.
     void refreshUpdateIndicator();
-    await handleRoute(location.pathname);
+    // The saved landing only decides where a bare "/" goes. A deep link the
+    // operator actually followed always wins.
+    await navigate(location.pathname === "/" ? `/${preferences.default_landing}` : location.pathname,
+                   { replace: true });
   } catch (error) {
     if (error.status === 401 || error.message === "unauthorized") {
       showGate(true);

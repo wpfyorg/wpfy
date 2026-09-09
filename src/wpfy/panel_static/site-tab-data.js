@@ -473,10 +473,17 @@ export async function render(ctx, domain, site) {
     save.addEventListener("click", async () => {
       const retentionDaily = Number(daily.value);
       const retentionWeekly = Number(weekly.value);
+      // /api/backup/schedule is a full replace, not a merge: an omitted
+      // `destination_dir` is read as null and an omitted `upload_s3` as false.
+      // This tab has no controls for either, so carry the loaded values through
+      // -- otherwise editing the cadence from here silently turns off offsite
+      // copies and the archives quietly stop leaving the host.
       const body = {
         cadence: cadence.value,
         time: time.value,
         weekday: cadence.value === "weekly" ? weekday.value : null,
+        destination_dir: current.destination_dir ?? null,
+        upload_s3: current.upload_s3 === true,
         retention: { daily: retentionDaily, weekly: retentionWeekly },
       };
       // The API demands the exact prune phrase whenever a retention count is

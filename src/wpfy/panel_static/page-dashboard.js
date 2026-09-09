@@ -1,5 +1,5 @@
 import { registerPage, el, api, formatBytes, onPanelEvent, session,
-         emptyRow, recentOverview } from "./panel.js";
+         emptyRow, recentOverview, zonedOptions, zonedDayOffset } from "./panel.js";
 import { createDashboardVisualization } from "./dashboard-viz.js";
 
 /* The Pen's Dashboard shows four rows of activity and three of backups; both
@@ -19,12 +19,10 @@ function clockTime(value, withSeconds = false) {
   const date = new Date(timestamp(value));
   if (!value || Number.isNaN(date.getTime())) return "—";
   const time = { hour: "2-digit", minute: "2-digit", ...(withSeconds ? { second: "2-digit" } : {}) };
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  const days = Math.floor((midnight.getTime() - date.getTime()) / 86_400_000) + 1;
-  if (days <= 0) return date.toLocaleTimeString([], time);
+  const days = zonedDayOffset(date);
+  if (days <= 0) return date.toLocaleTimeString([], zonedOptions(time));
   if (days === 1) return "yesterday";
-  return date.toLocaleDateString();
+  return date.toLocaleDateString([], zonedOptions());
 }
 
 /** `success` / `failed` is the Pen's outcome vocabulary for the event log's
@@ -124,13 +122,16 @@ registerPage("dashboard", async (ctx) => {
     lower.append(backupsCard);
 
     async function loadOverview() {
-      const [overviewResult, jobsResult, metricsResult, sitesResult, instanceResult] = await Promise.allSettled([
+      const [overviewResult, jobsResult, metricsResult, healthResult, instanceResult] = await Promise.allSettled([
         // The shell already fetched overview for the topbar site chip at boot;
         // reuse that payload and spend a request only when it failed.
         recentOverview() ?? api("/api/overview", { signal: ctx.signal }),
         api("/api/jobs", { signal: ctx.signal }),
         api("/api/metrics/latest", { signal: ctx.signal }),
-        api("/api/sites", { signal: ctx.signal }),
+        // One aggregate call, not `/api/sites` plus one health probe per site.
+        // The panel's own rate limiter allows a burst of 20 (panel.py), so a
+        // dozen sites used to let the dashboard 429 its own cold boot.
+        api("/api/sites/health", { signal: ctx.signal }),
         api("/api/instance", { signal: ctx.signal }),
       ]);
       if (ctx.signal.aborted) return;
@@ -144,16 +145,15 @@ registerPage("dashboard", async (ctx) => {
         ? null
         : jobs.filter((job) => job.state === "running" || job.state === "pending").length;
 
-      const sites = sitesResult.status === "fulfilled" ? sitesResult.value.sites || [] : null;
+      const siteHealth = healthResult.status === "fulfilled" ? healthResult.value.health || [] : null;
       let healthySites = null;
       let unknownSites = 0;
-      if (sites) {
-        const healthResults = await Promise.allSettled(sites.map((site) =>
-          api(`/api/sites/${encodeURIComponent(site.domain)}/health`, { signal: ctx.signal })));
-        if (ctx.signal.aborted) return;
-        healthySites = healthResults.filter((result) =>
-          result.status === "fulfilled" && String(result.value.health?.status || "").toLowerCase() === "ready").length;
-        unknownSites = healthResults.filter((result) => result.status === "rejected").length;
+      if (siteHealth) {
+        const statuses = siteHealth.map((entry) => String(entry.status || "").toLowerCase());
+        healthySites = statuses.filter((status) => status === "ready").length;
+        // A site the server could not probe is unknown, never "needs attention":
+        // guessing here would report a healthy site as broken.
+        unknownSites = statuses.filter((status) => !status || status === "unknown").length;
       }
 
       const metricPayload = metricsResult.status === "fulfilled" ? metricsResult.value : null;
@@ -201,31 +201,20 @@ registerPage("dashboard", async (ctx) => {
 
     async function loadBackups() {
       try {
-        const sitesPayload = await api("/api/sites", { signal: ctx.signal });
+        // One aggregate call, for the same reason the health tile uses one:
+        // this was `/api/sites` plus one archive listing per site, and the two
+        // fan-outs together are what put a cold dashboard over the limiter.
+        // The server returns newest-first and omits sites with no archive.
+        const payload = await api("/api/sites/backups/latest", { signal: ctx.signal });
         if (ctx.signal.aborted) return;
-        const sites = sitesPayload.sites || [];
-        const results = await Promise.allSettled(sites.map((site) =>
-          api(`/api/sites/${encodeURIComponent(site.domain)}/backups`, { signal: ctx.signal })));
-        if (ctx.signal.aborted) return;
-        const rows = sites
-          .map((site, index) => {
-            const result = results[index];
-            if (result.status === "rejected") return null;
-            const latest = (result.value.backups || [])
-              .slice()
-              .sort((left, right) => Number(right.modified_at) - Number(left.modified_at))[0];
-            return latest ? { domain: site.domain, latest } : null;
-          })
-          .filter(Boolean)
-          .sort((left, right) => Number(right.latest.modified_at) - Number(left.latest.modified_at))
-          .slice(0, ROW_LIMIT);
+        const rows = (payload.backups || []).slice(0, ROW_LIMIT);
         if (!rows.length) {
           backupBody.replaceChildren(emptyRow(3, "", "No restore points recorded yet."));
           return;
         }
-        backupBody.replaceChildren(...rows.map(({ domain, latest }) => el("tr", {},
-          el("td", { text: domain }),
-          el("td", { text: clockTime(Number(latest.modified_at) * 1000) }),
+        backupBody.replaceChildren(...rows.map((row) => el("tr", {},
+          el("td", { text: row.domain }),
+          el("td", { text: clockTime(Number(row.modified_at) * 1000) }),
           // The panel lists archives it can see on this host; "local" is the
           // only state it can report truthfully without a remote probe.
           el("td", { text: "local" }))));

@@ -146,9 +146,19 @@ export async function render(ctx, domain) {
 
   await Promise.all([refreshServices(), refreshDiagnostics()]);
   if (ctx.signal.aborted) return;
+  /* One operation emits several events (queued, running, finished) and each one
+     used to fire both a service read and a full diagnostics run -- the checks
+     are the expensive half. Coalesce the burst into one refresh on the trailing
+     edge instead. */
+  let refreshTimer = null;
+  ctx.onLeave(() => clearTimeout(refreshTimer));
   ctx.onLeave(onPanelEvent((event) => {
     if (ctx.signal.aborted || event.domain !== domain) return;
-    refreshServices();
-    refreshDiagnostics();
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      if (ctx.signal.aborted) return;
+      refreshServices();
+      refreshDiagnostics();
+    }, 750);
   }));
 }

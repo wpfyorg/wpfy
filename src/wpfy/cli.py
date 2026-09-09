@@ -2270,7 +2270,8 @@ def add_panel_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
     expose.add_argument(
         "--no-install",
         action="store_true",
-        help="skip installing the host prerequisites (ufw, fail2ban, cron timers)",
+        help="skip installing the panel service and the host prerequisites "
+             "(ufw, fail2ban, cron timers)",
     )
     expose.set_defaults(handler=handle_panel_exposure)
 

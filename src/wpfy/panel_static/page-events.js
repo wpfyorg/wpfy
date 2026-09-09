@@ -1,4 +1,4 @@
-import { registerPage, el, icon, api, onPanelEvent, emptyRow, withBusy } from "./panel.js";
+import { registerPage, el, icon, api, onPanelEvent, emptyRow, withBusy, zonedOptions, zonedDayOffset } from "./panel.js";
 
 const COLUMNS = ["When", "Event", "Subject", "Actor", "Result"];
 
@@ -15,12 +15,10 @@ function eventTime(event) {
   const value = eventTimestamp(event);
   if (!value) return "—";
   const date = new Date(value);
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  if (value >= midnight.getTime()) {
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (zonedDayOffset(date) <= 0) {
+    return date.toLocaleTimeString([], zonedOptions({ hour: "2-digit", minute: "2-digit", second: "2-digit" }));
   }
-  return date.toLocaleString();
+  return date.toLocaleString([], zonedOptions());
 }
 
 /** `success` / `failed` is the Pen's vocabulary for the log's `ok` / `error`

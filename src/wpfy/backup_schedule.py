@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 import shlex
+import tempfile
 
 from . import systemd
 from .settings import current_paths
@@ -91,8 +93,57 @@ def read_schedule() -> ScheduleRead:
     return ScheduleRead(configured=True, schedule=schedule, panel_managed=panel_managed)
 
 
+def destination_problem(destination_dir: str | None) -> str | None:
+    """Why this backup destination cannot be written, or None if it can.
+
+    The time and weekday are validated before a schedule is installed; the
+    destination was not, so a directory that does not exist or cannot be
+    written was accepted and written straight into the systemd unit. The
+    operator was told the schedule was enabled and then got a failure every
+    night at the scheduled hour, where nobody is looking -- and because the
+    archive is created locally before the destination copy is attempted, the
+    disk filled with archives while the backups appeared to be going somewhere
+    else. A backup that silently does not arrive is the failure this whole
+    feature exists to prevent, so it is refused up front.
+    """
+    if not destination_dir:
+        return None
+    path = Path(destination_dir)
+    if not path.is_absolute():
+        return f"backup destination must be an absolute path: {destination_dir}"
+    if path.exists() and not path.is_dir():
+        return f"backup destination is not a directory: {destination_dir}"
+    # Do the operation instead of predicting it. os.access() answers "may root
+    # write here" with yes for almost anything -- read-only mounts and virtual
+    # filesystems included -- so it accepted /proc/nope on a real host while the
+    # scheduled run then failed on it. Creating the directory is what the backup
+    # would do at the scheduled hour anyway, and doing it now means the operator
+    # can see the destination exists.
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        # A fixed probe name is a footgun for a check that runs as root: anyone
+        # who can write the destination can pre-create `.wpfy-write-probe` as a
+        # symlink, and an open-for-write would follow it and truncate whatever
+        # it points at. `mkstemp` picks a name nothing has claimed and opens it
+        # O_CREAT|O_EXCL|O_NOFOLLOW, so a planted entry is refused rather than
+        # followed.
+        handle, probe = tempfile.mkstemp(dir=path, prefix=".wpfy-write-probe-")
+        try:
+            os.close(handle)
+        finally:
+            os.unlink(probe)
+    except OSError as exc:
+        return f"backup destination is not writable: {destination_dir} ({exc.strerror or exc})"
+    return None
+
+
 def install_schedule(schedule: BackupSchedule, *, panel_managed: bool = False) -> RuntimeResult:
     """Install systemd timer and service for backup schedule."""
+    # Guarded here rather than in the CLI: the panel installs schedules through
+    # this same function, and a check in one caller leaves the other broken.
+    problem = destination_problem(schedule.destination_dir)
+    if problem:
+        return RuntimeResult(2, f"schedule: {problem}")
     return systemd.install_units(
         {
             service_path(): _service_content(schedule, panel_managed=panel_managed),

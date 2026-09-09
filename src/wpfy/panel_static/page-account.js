@@ -6,7 +6,7 @@
  * succeeds.
  */
 
-import { registerPage, el, api, toast, withBusy, setThemePreference } from "./panel.js";
+import { registerPage, el, api, toast, withBusy, applyPreferences } from "./panel.js";
 
 const THEME_OPTIONS = [
   ["system", "System"],
@@ -150,7 +150,7 @@ registerPage("account", async (ctx) => {
           density.value = savedPreferences.event_density ?? preferenceBody.event_density;
           landing.value = savedPreferences.default_landing ?? preferenceBody.default_landing;
           theme.value = savedPreferences.theme ?? preferenceBody.theme;
-          setThemePreference(theme.value);
+          applyPreferences(savedPreferences);
           toast("Account settings saved.");
         });
       } catch (failed) {
@@ -198,7 +198,7 @@ registerPage("account", async (ctx) => {
   }
   if (profileResult.status === "fulfilled" && preferencesResult.status === "fulfilled") {
     const preferences = preferencesResult.value || {};
-    setThemePreference(preferences.theme || "system");
+    applyPreferences(preferences);
     renderAccount(profileResult.value || {}, preferences);
   }
 });

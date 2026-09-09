@@ -5,6 +5,7 @@ import ipaddress
 import os
 from pathlib import Path
 import re
+import socket
 import stat
 import tempfile
 from urllib.parse import urlsplit
@@ -330,13 +331,32 @@ def expose(domain, *, confirm, port=DEFAULT_PANEL_PORT, no_install=False) -> Run
         unchanged = current.exists() and current.read_text(encoding="utf-8") == content
         if not unchanged:
             _write_router(content)
+        # Exposing the panel is the operator's intent; the service is how it is
+        # served. Leaving it to a follow-up command meant the router answered
+        # 502 while Traefik served its self-signed default until ACME finished
+        # -- which reads as "the panel is broken and its TLS is wrong" -- and
+        # the single-use setup link below expires in an hour, so an operator
+        # who missed the follow-up could burn the credential against an
+        # endpoint that was never reachable. The router is already written
+        # here, which is what install_service() requires.
+        service_result = None
+        if not no_install and not service_path.exists():
+            service_result = install_service(host, port)
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         return RuntimeResult(2, str(exc))
+    # install_service() removes the unit file when it fails, so this stays a
+    # truthful report of what is actually installed.
     if service_path.exists():
         lines = [f"panel router and service configured for https://{domain}; verify the public URL"]
     else:
         state = "already configured" if unchanged else "configured"
         lines = [f"panel router {state} for https://{domain}; required next: wpfy panel service install"]
+    if service_result is not None and service_result.exit_code != 0:
+        lines.append(f"WARN panel service: {service_result.message}")
+    # The setup grant is still minted when the service could not be installed:
+    # the domainless mode mints one with no service at all (the operator runs
+    # `wpfy panel --public` by hand), and a host without systemd must keep the
+    # same first-run path. The WARN above is what says the backend is missing.
     lines.extend(_setup_link_lines(domain))
     lines.extend(prerequisite_warnings)
     return RuntimeResult(0, "\n".join(lines), ran=True)
@@ -512,19 +532,65 @@ def display_host(host: str) -> str:
     return f"[{address}]" if address.version == 6 else str(address)
 
 
+def _is_bindable(address: str) -> bool:
+    """True only if `address` can actually be bound on this host right now.
+
+    `os.access()`-style prediction lies (root reads root-owned virtual files as
+    writable, wrong verdict); the only reliable test is to attempt the bind.
+    Port 0 asks the OS for any free port, so the probe can never collide with
+    a running panel, and the socket is always closed after.
+
+    Creating the socket is part of the probe, not a precondition of it: on a
+    host with IPv6 disabled, `socket()` for an IPv6 candidate fails with
+    `EAFNOSUPPORT` before any bind is attempted. Every `OSError` here is
+    therefore a "no" rather than something to re-raise -- the callers handle
+    only `RuntimeError`, so anything escaping this function reaches the operator
+    as a traceback instead of the NAT remedy, and a wrong "not bindable" only
+    ever routes them to `--domain`, which works everywhere.
+    """
+    family = socket.AF_INET6 if ipaddress.ip_address(address).version == 6 else socket.AF_INET
+    try:
+        probe = socket.socket(family, socket.SOCK_STREAM)
+    except OSError:
+        return False
+    try:
+        probe.bind((address, 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
 def public_bind_address() -> str:
     """The address a domainless panel should listen on.
 
     Deliberately not `0.0.0.0`: the operator is told exactly which address the
     panel answers on, and the certificate is issued for that address, so the
     fingerprint they verify belongs to a name the browser actually saw.
+
+    A detected public address is only a candidate until it is proven local: on
+    1:1 NAT hosts (AWS/GCP/Azure/Oracle elastic/public IPs, most of the market
+    this targets) the public address is never assigned to a local interface,
+    and binding it fails with a raw, unexplained OSError. Each candidate is
+    bind-probed before it is accepted.
     """
     ipv4, ipv6 = certificate_lifecycle.detect_public_ips()
+    saw_a_candidate = False
     for candidate in (*ipv4, *ipv6):
         try:
-            return validate_edge_bind(candidate)
+            address = validate_edge_bind(candidate)
         except ValueError:
             continue
+        saw_a_candidate = True
+        if _is_bindable(address):
+            return address
+    if saw_a_candidate:
+        raise RuntimeError(
+            "this host's public address is not assigned to any local network interface "
+            "(NAT -- common on AWS/GCP/Azure/Oracle); expose the panel with a domain "
+            "instead: wpfy panel expose --domain <domain>"
+        )
     raise RuntimeError(
         "cannot determine a public address for this host; expose the panel with a domain instead"
     )

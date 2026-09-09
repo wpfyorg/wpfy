@@ -56,6 +56,7 @@ export async function render(ctx, domain, site) {
   let previewValid = false;
   let previewWarnings = [];
   let editing = null;
+  let editSnapshot = null;
 
   const acknowledge = el("input", { class: "form-check-input", type: "checkbox", id: "settings-acknowledge" });
   const warningAcknowledgement = el("label", { class: "form-check d-none" }, acknowledge,
@@ -502,11 +503,37 @@ export async function render(ctx, domain, site) {
     return [["Custom nginx snippet", nginxContent]];
   }
 
+  // Fields are [label, control] pairs, or arrays of such pairs for a two-up
+  // row; `control` may itself be a plain input or a wrapper (checkboxField's
+  // <label>, a <div> of several checkboxFields). Self-check plus
+  // querySelectorAll reaches the real controls at any nesting depth.
+  function sectionControls(name) {
+    const controls = [];
+    editFields(name).forEach((entry) => {
+      (Array.isArray(entry[0]) ? entry : [entry]).forEach(([, control]) => {
+        if (!(control instanceof HTMLElement)) return;
+        if (control.matches("input, select, textarea")) controls.push(control);
+        controls.push(...control.querySelectorAll("input, select, textarea"));
+      });
+    });
+    return controls;
+  }
+
+  function snapshotSection(name) {
+    editSnapshot = sectionControls(name).map((field) => ({ field, value: field.value, checked: field.checked }));
+  }
+
+  function restoreSnapshot() {
+    if (!editSnapshot) return;
+    editSnapshot.forEach(({ field, value, checked }) => { field.value = value; field.checked = checked; });
+    editSnapshot = null;
+  }
+
   function editActions() {
     const cancel = el("button", { class: "btn", type: "button", text: "Cancel" });
-    cancel.addEventListener("click", () => { editing = null; draw(); });
+    cancel.addEventListener("click", () => { restoreSnapshot(); editing = null; draw(); });
     const done = el("button", { class: "btn btn-primary", type: "button", text: "Save changes" });
-    done.addEventListener("click", () => { editing = null; draw(); });
+    done.addEventListener("click", () => { editSnapshot = null; editing = null; draw(); });
     return [cancel, preview, done];
   }
 
@@ -519,7 +546,7 @@ export async function render(ctx, domain, site) {
       title: "Edit site settings",
       subtitle: "Each section uses the same edit pattern: change values, preview the generated configuration, then save.",
       tabs: EDIT_SECTIONS.map(([label, name]) =>
-        [label, () => { editing = name; draw(); }, name === editing]),
+        [label, () => { snapshotSection(name); editing = name; draw(); }, name === editing]),
       fields: editFields(editing),
       hint: EDIT_HINT,
       status: el("div", { class: "wpfy-site-stack" }, extras, actionStatus, warningAcknowledgement, plans),
@@ -532,7 +559,7 @@ export async function render(ctx, domain, site) {
 
   function editButton(name) {
     const button = el("button", { class: "btn btn-sm", type: "button" }, icon("settings"), el("span", { text: "Edit" }));
-    button.addEventListener("click", () => { editing = name; draw(); });
+    button.addEventListener("click", () => { snapshotSection(name); editing = name; draw(); });
     return button;
   }
 

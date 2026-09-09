@@ -1,4 +1,4 @@
-import { registerPage, el, api, pollJob, renderOneTime, stepText } from "./panel.js";
+import { registerPage, el, api, pollJob, renderOneTime, stepText, zonedOptions, zonedDayOffset } from "./panel.js";
 
 const SECRET_KEY = /pass(word)?|secret|token|credential|private[_ -]?key/i;
 const PILL_CLASS = {
@@ -12,11 +12,9 @@ function startedAt(value) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  return date.getTime() >= midnight.getTime()
-    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-    : date.toLocaleString();
+  return zonedDayOffset(date) <= 0
+    ? date.toLocaleTimeString([], zonedOptions({ hour: "2-digit", minute: "2-digit", second: "2-digit" }))
+    : date.toLocaleString([], zonedOptions());
 }
 
 function statePill(state) {
