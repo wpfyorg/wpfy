@@ -107,6 +107,7 @@ class SecurityResult:
     message: str
     changed: bool = False
     one_time_password: str | None = None
+    status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -852,21 +853,109 @@ def apply_security_runtime(domain: str) -> SecurityResult:
     """Apply security runtime."""
     forwarded = render_forwarded_scheme(domain)
     if forwarded.exit_code != 0:
-        return forwarded
+        return SecurityResult(forwarded.exit_code, forwarded.message, forwarded.changed, status="failed")
     rendered = render_security(domain)
     if rendered.exit_code != 0:
-        return rendered
+        return SecurityResult(rendered.exit_code, rendered.message, rendered.changed, status="failed")
     running = _running_web_container(domain)
     if running == "":
-        return SecurityResult(0, "security configuration staged; will apply when site starts", rendered.changed or forwarded.changed)
+        return SecurityResult(
+            0,
+            "security configuration staged; will apply when site starts",
+            rendered.changed or forwarded.changed,
+            status="staged",
+        )
     reload_error = _reload_web_service(domain)
     if reload_error:
         return SecurityResult(
             3,
             f"security configuration written but not applied; nginx reload failed: {reload_error}",
             rendered.changed or forwarded.changed,
+            status="failed",
         )
-    return SecurityResult(rendered.exit_code, rendered.message, rendered.changed or forwarded.changed)
+    from .site_runtime import docker_available, runtime_skip_requested
+
+    runtime_skipped = running is None and (runtime_skip_requested() or not docker_available())
+    if runtime_skipped:
+        return SecurityResult(
+            0,
+            "security configuration persisted; runtime application skipped",
+            rendered.changed or forwarded.changed,
+            status="skipped",
+        )
+    if rendered.exit_code != 0:
+        return SecurityResult(rendered.exit_code, rendered.message, rendered.changed or forwarded.changed, status="failed")
+    return SecurityResult(
+        rendered.exit_code,
+        rendered.message,
+        rendered.changed or forwarded.changed,
+        status="applied",
+    )
+
+
+def apply_security_runtime_update(domain: str, previous: dict, updated: dict) -> SecurityResult:
+    """Apply an already-persisted security config update to the live runtime.
+
+    Uses the existing render/reload and per-feature safe mechanisms without
+    changing fail2ban plugin ownership or basic-auth credentials. Returns an
+    explicit status (applied/staged/skipped/persisted) so callers never report
+    staged or skipped runtime application as success.
+    """
+    _require_site(domain)
+    before = _validated_config(previous)
+    desired = _validated_config(updated)
+    with _site_mutation_lock(domain):
+        statuses: list[str] = []
+        changed = False
+        try:
+            if desired["fail2ban"] != before["fail2ban"]:
+                if desired["fail2ban"]:
+                    result = _enable_login_shield(domain, force_changed=True)
+                else:
+                    result = _disable_login_shield(domain, force_changed=True)
+                if result.exit_code != 0:
+                    return SecurityResult(result.exit_code, result.message, result.changed, status="persisted")
+                changed = changed or result.changed
+                statuses.append(result.status or "applied")
+
+            if (
+                desired["cloudflare_only"] != before["cloudflare_only"]
+                or desired["cloudflare_only"]
+                or domain in _RECREATE_RETRY_REQUIRED
+            ):
+                result = set_cloudflare_only(domain, desired["cloudflare_only"])
+                if result.exit_code != 0:
+                    return SecurityResult(result.exit_code, result.message, changed or result.changed, status="persisted")
+                changed = changed or result.changed
+                statuses.append(result.status or "applied")
+
+            if desired["login_rate_limit"] != before["login_rate_limit"] or desired["login_rate_limit"]:
+                result = set_login_rate_limit(domain, desired["login_rate_limit"])
+                if result.exit_code != 0:
+                    return SecurityResult(result.exit_code, result.message, changed or result.changed, status="persisted")
+                changed = changed or result.changed
+                statuses.append(result.status or "applied")
+
+            rendered = apply_security_runtime(domain)
+            if rendered.exit_code != 0:
+                return SecurityResult(rendered.exit_code, rendered.message, changed or rendered.changed, status="persisted")
+            changed = changed or rendered.changed
+            statuses.append(rendered.status or "applied")
+        except (OSError, RuntimeError, ValueError):
+            return SecurityResult(
+                3,
+                "security configuration persisted; runtime application failed",
+                changed,
+                status="persisted",
+            )
+
+    if "skipped" in statuses:
+        return SecurityResult(0, "security configuration persisted; runtime application skipped", changed, status="skipped")
+    if "staged" in statuses:
+        return SecurityResult(0, "security configuration staged; will apply when site starts", changed, status="staged")
+    if "failed" in statuses:
+        return SecurityResult(3, "security configuration persisted; runtime application failed", changed, status="persisted")
+    return SecurityResult(0, "security configuration updated and applied", changed, status="applied")
 
 
 def _edge_network_cidrs() -> tuple[str, ...]:
@@ -1251,17 +1340,18 @@ def set_cloudflare_only(domain: str, enabled: bool) -> SecurityResult:
 
     rendered = render_security(domain)
     if rendered.exit_code != 0:
-        return rendered
+        return SecurityResult(rendered.exit_code, rendered.message, rendered.changed, status="failed")
     try:
         _refresh_site_compose(domain)
     except (OSError, RuntimeError, ValueError) as exc:
-        return SecurityResult(3, f"failed to render Cloudflare-only edge labels: {exc}", changed)
+        return SecurityResult(3, f"failed to render Cloudflare-only edge labels: {exc}", changed, status="failed")
     running = _running_web_container(domain)
     if running == "":
         return SecurityResult(
             0,
             "Cloudflare-only configuration staged; will apply when site starts",
             changed or rendered.changed,
+            status="staged",
         )
     if changed or not running or domain in _RECREATE_RETRY_REQUIRED:
         recreate_error = _recreate_web_service(domain)
@@ -1274,6 +1364,7 @@ def set_cloudflare_only(domain: str, enabled: bool) -> SecurityResult:
             3,
             f"Cloudflare-only edge labels written but not applied; web recreate failed: {recreate_error}",
             changed or rendered.changed,
+            status="failed",
         )
     _RECREATE_RETRY_REQUIRED.discard(domain)
 
@@ -1283,8 +1374,23 @@ def set_cloudflare_only(domain: str, enabled: bool) -> SecurityResult:
             domain=domain,
             detail=f"Cloudflare-only edge enforcement {'enabled' if enabled else 'disabled'}",
         )
+    from .site_runtime import docker_available, runtime_skip_requested
+
+    runtime_skipped = running is None and (runtime_skip_requested() or not docker_available())
     state = "enabled" if enabled else "disabled"
-    return SecurityResult(0, f"Cloudflare-only {state}" if changed else f"Cloudflare-only already {state}", changed)
+    if runtime_skipped:
+        return SecurityResult(
+            0,
+            f"Cloudflare-only {state}; runtime application skipped",
+            changed or rendered.changed,
+            status="skipped",
+        )
+    return SecurityResult(
+        0,
+        f"Cloudflare-only {state}" if changed else f"Cloudflare-only already {state}",
+        changed or rendered.changed,
+        status="applied",
+    )
 
 
 def set_login_rate_limit(domain: str, enabled: bool) -> SecurityResult:
@@ -1304,7 +1410,7 @@ def set_login_rate_limit(domain: str, enabled: bool) -> SecurityResult:
     try:
         _refresh_site_compose(domain)
     except (OSError, RuntimeError, ValueError) as exc:
-        return SecurityResult(3, f"failed to render login rate-limit nginx mount: {exc}", changed)
+        return SecurityResult(3, f"failed to render login rate-limit nginx mount: {exc}", changed, status="failed")
 
     if changed:
         record_event(
@@ -1313,7 +1419,11 @@ def set_login_rate_limit(domain: str, enabled: bool) -> SecurityResult:
             detail=f"WordPress login rate limit {'enabled' if enabled else 'disabled'}",
         )
     state = "enabled" if enabled else "disabled"
-    return SecurityResult(0, f"login rate limit {state}" if changed else f"login rate limit already {state}", changed)
+    status = rendered.status or "applied"
+    message = f"login rate limit {state}" if changed else f"login rate limit already {state}"
+    if status in ("staged", "skipped"):
+        message = f"{message}; {rendered.message}"
+    return SecurityResult(0, message, changed or rendered.changed, status=status)
 
 
 def set_fail2ban(domain: str, enabled: bool) -> SecurityResult:
@@ -1340,9 +1450,9 @@ def set_fail2ban(domain: str, enabled: bool) -> SecurityResult:
         return _disable_login_shield(domain)
 
 
-def _enable_login_shield(domain: str) -> SecurityResult:
+def _enable_login_shield(domain: str, *, force_changed: bool = False) -> SecurityResult:
     config = load_security(domain)
-    changed = config["fail2ban"] is not True
+    changed = config["fail2ban"] is not True or force_changed
 
     # Host fail2ban (t08 Branch C): ensure idempotently, refuse cleanly on a
     # skipped/unhealthy ensure so no half-configured jail is ever written.
@@ -1492,12 +1602,17 @@ def _enable_login_shield(domain: str) -> SecurityResult:
     message = "login shield enabled" if changed else "login shield already enabled"
     if skipped_domains:
         message += f"; skipped corrupt security state for {', '.join(skipped_domains)}"
-    return SecurityResult(0, message, changed or rendered.changed or configs_changed)
+    from .site_runtime import docker_available, runtime_skip_requested
+
+    status = "skipped" if runtime_skip_requested() or not docker_available() else "applied"
+    if status == "skipped":
+        message += "; runtime application skipped"
+    return SecurityResult(0, message, changed or rendered.changed or configs_changed, status=status)
 
 
-def _disable_login_shield(domain: str) -> SecurityResult:
+def _disable_login_shield(domain: str, *, force_changed: bool = False) -> SecurityResult:
     config = load_security(domain)
-    changed = config["fail2ban"] is True
+    changed = config["fail2ban"] is True or force_changed
 
     # 1. Disable WPFY event generation for this site (bridge guard off).
     from .site_event_pipeline import ensure_event_pipeline_files
@@ -1558,7 +1673,12 @@ def _disable_login_shield(domain: str) -> SecurityResult:
         message += f"; skipped corrupt security state for {', '.join(skipped_domains)}"
     if deactivate_warning:
         message += deactivate_warning
-    return SecurityResult(0, message, changed or rendered.changed or configs_changed)
+    from .site_runtime import docker_available, runtime_skip_requested
+
+    status = "skipped" if runtime_skip_requested() or not docker_available() else "applied"
+    if status == "skipped":
+        message += "; runtime application skipped"
+    return SecurityResult(0, message, changed or rendered.changed or configs_changed, status=status)
 
 
 def _fail2ban_chain_name(jail_name: str) -> str:

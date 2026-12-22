@@ -226,29 +226,42 @@ def site_diagnostics(domain: str) -> tuple[InspectionCheck, ...]:
     checks.append(InspectionCheck("scaffold", scaffold_ok, "compose.yaml exists" if scaffold_ok else "scaffold missing"))
     if not scaffold_ok: return tuple(checks)
 
-    proc = subprocess.run(
-        ["docker", "compose", "ps", "--format", "json"],
-        cwd=root,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    checks.append(InspectionCheck(
-        "compose ps",
-        proc.returncode == 0,
-        proc.stdout.strip()[:120] if proc.returncode == 0 else proc.stderr.strip()[:120] or "ps failed",
-    ))
-    proc = subprocess.run(
-        ["docker", "compose", "-f", str(root / "compose.yaml"), "config", "--quiet"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    checks.append(InspectionCheck(
-        "compose config",
-        proc.returncode == 0,
-        "valid" if proc.returncode == 0 else proc.stderr.strip()[:120] or "config invalid",
-    ))
+    runtime_available = not runtime_skip_requested() and docker_available()
+    if not runtime_available:
+        checks.append(InspectionCheck("compose ps", None, "runtime unavailable"))
+        checks.append(InspectionCheck("compose config", None, "runtime unavailable"))
+    else:
+        try:
+            proc = subprocess.run(
+                ["docker", "compose", "ps", "--format", "json"],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            checks.append(InspectionCheck("compose ps", None, "runtime unavailable"))
+        else:
+            checks.append(InspectionCheck(
+                "compose ps",
+                proc.returncode == 0,
+                proc.stdout.strip()[:120] if proc.returncode == 0 else proc.stderr.strip()[:120] or "ps failed",
+            ))
+        try:
+            proc = subprocess.run(
+                ["docker", "compose", "-f", str(root / "compose.yaml"), "config", "--quiet"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            checks.append(InspectionCheck("compose config", None, "runtime unavailable"))
+        else:
+            checks.append(InspectionCheck(
+                "compose config",
+                proc.returncode == 0,
+                "valid" if proc.returncode == 0 else proc.stderr.strip()[:120] or "config invalid",
+            ))
     try:
         nginx_config = nginx_config_test(domain)
         checks.append(InspectionCheck(
@@ -288,13 +301,20 @@ def site_diagnostics(domain: str) -> tuple[InspectionCheck, ...]:
     if not needs_db:
         checks.append(InspectionCheck("db ping", None, "not applicable (no mysql)"))
         return tuple(checks)
-    proc = subprocess.run(
-        ["docker", "compose", "exec", "-T", "db", "mariadb-admin", "ping", "-h", "localhost"],
-        cwd=root,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    if not runtime_available:
+        checks.append(InspectionCheck("db ping", None, "runtime unavailable"))
+        return tuple(checks)
+    try:
+        proc = subprocess.run(
+            ["docker", "compose", "exec", "-T", "db", "mariadb-admin", "ping", "-h", "localhost"],
+            cwd=root,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        checks.append(InspectionCheck("db ping", None, "runtime unavailable"))
+        return tuple(checks)
     checks.append(InspectionCheck(
         "db ping",
         proc.returncode == 0,
@@ -308,24 +328,31 @@ def security_checks(domain: str) -> tuple[InspectionCheck, ...]:
     checks = []
     project = domain_to_project(domain)
     containers = tuple(f"{project}-{service}" for service in ("web", "app", "db", "redis", "sftp"))
-    proc = subprocess.run(
-        ["docker", "inspect", *containers],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    try:
-        data = json.loads(proc.stdout) if proc.stdout.strip() else []
-        inspected = {info.get("Name", "").lstrip("/"): info for info in data}
-    except (AttributeError, json.JSONDecodeError, TypeError) as exc:
-        checks.extend(InspectionCheck(container, None, f"inspect parse error: {exc}") for container in containers)
+    if runtime_skip_requested() or not docker_available():
+        checks.extend(InspectionCheck(f"container {container}", None, "runtime unavailable") for container in containers)
     else:
-        for container in containers:
-            info = inspected.get(container)
-            if info is None:
-                checks.append(InspectionCheck(f"container {container}", None, "not running (skip)"))
-                continue
-            checks.extend(_container_security_checks(container, info, info.get("HostConfig", {})))
+        try:
+            proc = subprocess.run(
+                ["docker", "inspect", *containers],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            checks.extend(InspectionCheck(f"container {container}", None, "runtime unavailable") for container in containers)
+        else:
+            try:
+                data = json.loads(proc.stdout) if proc.stdout.strip() else []
+                inspected = {info.get("Name", "").lstrip("/"): info for info in data}
+            except (AttributeError, json.JSONDecodeError, TypeError) as exc:
+                checks.extend(InspectionCheck(container, None, f"inspect parse error: {exc}") for container in containers)
+            else:
+                for container in containers:
+                    info = inspected.get(container)
+                    if info is None:
+                        checks.append(InspectionCheck(f"container {container}", None, "not running (skip)"))
+                        continue
+                    checks.extend(_container_security_checks(container, info, info.get("HostConfig", {})))
 
     for path, label, expected in (
         (site_dir(domain) / ".env", ".env", 0o600),

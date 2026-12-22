@@ -1438,15 +1438,19 @@ def api_php_settings(domain: str, body: dict | None = None) -> tuple[int, dict]:
     body = body or {}
     allowed = {
         "php_memory_limit", "php_max_execution_time", "php_max_input_time",
-        "php_max_input_vars", "php_upload_max_size", "reset_php", "dry_run",
+        "php_max_input_vars", "php_upload_max_size", "reset_php", "dry_run", "confirm",
     }
     if any(key not in allowed for key in body):
         raise PanelError(400, "php-settings contains an unsupported field")
-    for key in allowed - {"reset_php", "dry_run"}:
+    for key in allowed - {"reset_php", "dry_run", "confirm"}:
         if key in body and not isinstance(body[key], str):
             raise PanelError(400, f"{key} must be a string")
     if "reset_php" in body and not isinstance(body["reset_php"], bool):
         raise PanelError(400, "reset_php must be a boolean")
+    if "confirm" in body and not isinstance(body["confirm"], str):
+        raise PanelError(400, "confirm must be a string")
+    if body.get("dry_run") is not True and body.get("confirm") != f"update:{domain}":
+        raise PanelError(400, "php settings update requires confirm to equal update:<domain>")
     if body.get("dry_run") is True:
         result = site_configuration.update_php_settings(
             domain,
@@ -1626,11 +1630,15 @@ def _cache_action_payload(action: site_cache.CacheActionResult) -> dict:
 def _put_cache(principal, match, query, body):
     domain = match.group("domain")
     current = _cache_definition(domain)
-    allowed = {"page_cache", "object_cache", "dry_run"}
+    allowed = {"page_cache", "object_cache", "dry_run", "confirm"}
     if any(key not in allowed for key in body):
         raise PanelError(400, "cache update contains an unsupported field")
     if "dry_run" in body and not isinstance(body["dry_run"], bool):
         raise PanelError(400, "dry_run must be a boolean")
+    if "confirm" in body and not isinstance(body["confirm"], str):
+        raise PanelError(400, "confirm must be a string")
+    if body.get("dry_run") is not True and body.get("confirm") != f"update:{domain}":
+        raise PanelError(400, "cache update requires confirm to equal update:<domain>")
     if "page_cache" not in body and "object_cache" not in body:
         raise PanelError(400, "cache update requires page_cache and/or object_cache")
 
@@ -1717,8 +1725,8 @@ def _purge_outcome_payload(outcome) -> dict:
 
 def _post_cache_purge(principal, match, query, body):
     domain = _known_domain(match.group("domain"))
-    if body:
-        raise PanelError(400, "cache purge does not accept request fields")
+    if set(body) != {"confirm"} or body.get("confirm") != f"purge:{domain}":
+        raise PanelError(400, "cache purge requires confirm to equal purge:<domain>")
     try:
         result = site_cache.purge_site_cache(domain)
     except Exception as exc:
@@ -1813,13 +1821,17 @@ def _put_security(principal, match, query, body):
     domain = _known_domain(match.group("domain"))
     allowed = {
         "deny_ips", "ua_blocks", "basic_auth", "cloudflare_only", "login_rate_limit",
-        "fail2ban", "dry_run", "acknowledge_warnings",
+        "fail2ban", "dry_run", "acknowledge_warnings", "confirm",
     }
     if any(key not in allowed for key in body):
         raise PanelError(400, "security update contains an unsupported field")
     for key in ("dry_run", "acknowledge_warnings"):
         if key in body and not isinstance(body[key], bool):
             raise PanelError(400, f"{key} must be a boolean")
+    if "confirm" in body and not isinstance(body["confirm"], str):
+        raise PanelError(400, "confirm must be a string")
+    if body.get("dry_run") is not True and body.get("confirm") != f"update:{domain}":
+        raise PanelError(400, "security update requires confirm to equal update:<domain>")
     requested = {"deny_ips", "ua_blocks", "basic_auth", "cloudflare_only", "login_rate_limit", "fail2ban"} & set(body)
     if not requested:
         raise PanelError(400, "security update requires at least one security field")
@@ -3519,6 +3531,10 @@ def _post_wp(principal, match, query, body):
     wp_args = body.get("args") or []
     if not wp_args or not all(isinstance(arg, str) and "\x00" not in arg for arg in wp_args):
         raise PanelError(400, "wp requires a non-empty list of string arguments")
+    if body.get("dry_run") is not True:
+        expected = f"wp {' '.join(wp_args)}"
+        if body.get("confirm") != expected:
+            raise PanelError(400, "wp requires confirm to equal the full command text")
     planned = _dry_run(body, [f"wp {' '.join(wp_args)}"], [domain], "site")
     if planned:
         return planned
@@ -3542,9 +3558,13 @@ def _post_config(principal, match, query, body):
     """Operation."""
     domain = match.group("domain")
     _known_domain(domain)
-    allowed = {"php_version", "flavor", "letsencrypt", "password", "dry_run", *_CONFIG_PHP_KEYS}
+    allowed = {"php_version", "flavor", "letsencrypt", "password", "dry_run", "confirm", *_CONFIG_PHP_KEYS}
     if any(key not in allowed for key in body):
         raise PanelError(400, "config contains an unsupported field")
+    if "confirm" in body and not isinstance(body["confirm"], str):
+        raise PanelError(400, "confirm must be a string")
+    if body.get("dry_run") is not True and body.get("confirm") != f"update:{domain}":
+        raise PanelError(400, "config update requires confirm to equal update:<domain>")
     if any(key in body for key in _CONFIG_PHP_KEYS):
         if any(key in body for key in _CONFIG_LIFECYCLE_KEYS):
             raise PanelError(400, "PHP ini settings cannot be combined with other config changes")

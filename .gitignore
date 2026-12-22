@@ -53,6 +53,7 @@ codedebrief-out/codedebrief.toml
 .panel-preview-*/
 .panel-rewrite-smoke/
 .serena/
+/.wrangler/
 design/.pi/
 _bmad/
 .agent/

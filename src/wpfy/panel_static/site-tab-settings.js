@@ -210,10 +210,16 @@ export async function render(ctx, domain, site) {
       path: `/api/sites/${encodedDomain}/cache`, method: "PUT",
     });
     purge.addEventListener("click", async () => {
+      const confirmed = await confirmAction({
+        title: "Purge caches?",
+        message: `This clears the page and object caches for ${domain}. Visitors may see uncached responses until caches rebuild.`,
+        confirmLabel: "Purge caches", danger: true,
+      });
+      if (ctx.signal.aborted || !confirmed) return;
       try {
         await withBusy(purge, async () => {
           const result = await api(`/api/sites/${encodedDomain}/cache/purge`, {
-            method: "POST", body: {}, signal: ctx.signal,
+            method: "POST", body: { confirm: `purge:${domain}` }, signal: ctx.signal,
           });
           if (ctx.signal.aborted) return;
           purgeStatus.replaceChildren(el("p", { class: "wpfy-section-desc", role: "status",
@@ -316,9 +322,12 @@ export async function render(ctx, domain, site) {
 
   /* ---- preview / apply ---- */
 
+  const SECTION_CONFIRM_ACTIONS = { config: "update", php: "update", cache: "update", security: "update" };
+
   async function requestSection(name, entry, dryRun) {
     const body = entry.body();
     if (dryRun) body.dry_run = true;
+    else if (SECTION_CONFIRM_ACTIONS[name]) body.confirm = `${SECTION_CONFIRM_ACTIONS[name]}:${domain}`;
     if (!dryRun && name === "security" && previewWarnings.length) body.acknowledge_warnings = acknowledge.checked;
     const result = await api(entry.path, { method: entry.method, body, signal: ctx.signal });
     if (ctx.signal.aborted) return null;
@@ -370,6 +379,16 @@ export async function render(ctx, domain, site) {
   });
 
   apply.addEventListener("click", async () => {
+    const mutating = dirtyEntries().filter(([name]) => SECTION_CONFIRM_ACTIONS[name]);
+    if (mutating.length) {
+      const confirmed = await confirmAction({
+        title: "Apply live site changes?",
+        message: `This changes ${mutating.map(([name]) => name).join(", ")} for ${domain}. PHP, security, and cache changes can interrupt the live site.`,
+        detail: "Review the preview and warnings before applying.",
+        confirmLabel: "Apply changes",
+      });
+      if (ctx.signal.aborted || !confirmed) return;
+    }
     try {
       await withBusy(apply, async () => {
         for (const [name, entry] of dirtyEntries()) {

@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Remote dashboard management features with a shared typed, bounded Worker/agent
+  contract: site create/delete (with applied WP title and restricted local
+  credential handoff), domain alias add/remove through routing with collision
+  checks and rollback, SSL, PHP, backups/restore, jailed file management with
+  bounded chunked large-file transfer and one-time content retrieval,
+  databases with restricted local generated-password handoff, cache/Redis,
+  security settings applied to the live runtime with honest status reporting,
+  sanitized logs/metrics/diagnostics, allowlisted WordPress actions, opt-in
+  dry-run/confirmed VPS provisioning (disabled by default, explicit provider
+  only, no live infrastructure executed), and D1-backed multi-user roles with
+  per-server scoping, scoped-owner escalation guards, destructive-operation
+  authorization, viewer redaction, and same-origin user mutations. All feature
+  operations remain locally opt-in on each agent; destructive actions require
+  explicit confirmations. Migrations `0002_job_params.sql`,
+  `0003_users_permissions.sql`, and `0004_job_content.sql` are included.
+- Executable local Cloudflare control-plane acceptance suite and runbook
+  (`scripts/acceptance/run-local.sh`, `cloudflare/test/acceptance.test.mjs`,
+  `docs/CLOUDFLARE_ACCEPTANCE.md`); live checks stay skipped until an
+  explicitly approved disposable target is supplied.
+- Cloudflare Workers control plane with a fleet dashboard, verified Cloudflare
+  Access administrator identities, D1-backed enrollment and durable site jobs,
+  and revocable per-server HTTPS agent credentials. The stdlib-only VPS agent
+  reuses local WPFY operations, defaults to health-only access, and journals
+  jobs before execution to suppress duplicate operations. Start/stop/restart
+  require local opt-in; interrupted operations pause the server queue until an
+  administrator explicitly reconciles local state. Workers Free is the deployment target; live account/VPS
+  verification and full remote panel parity remain pending.
+
 ### Removed
 
 - All GitHub Actions workflows (`tests.yml`, `php-images.yml`,

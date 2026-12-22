@@ -32,6 +32,7 @@ from .site_definition import (
     WORDPRESS_FLAVORS,
     SiteDefinition,
     adminer_service_lines,
+    router_rule as render_router_rule,
     compose_hardening_lines,
     sftp_service_lines,
     validate_php_setting,
@@ -181,11 +182,8 @@ def prune_backup_archives(domain: str, keep: int, *, dry_run: bool = False) -> R
     return RuntimeResult(0, f"pruned {len(victims)} local backup(s); kept {min(keep, len(archives))}", ran=True)
 
 
-def _router_rule(domain: str, *, wildcard: bool) -> str:
-    if not wildcard:
-        return f"Host(`{domain}`)"
-    escaped = re.escape(domain)
-    return f"Host(`{domain}`) || HostRegexp(`^.+\\.{escaped}$`)"
+def _router_rule(domain: str, *, wildcard: bool, aliases: tuple[str, ...] = ()) -> str:
+    return render_router_rule(domain, aliases, wildcard=wildcard)
 
 
 def web_service_lines(spec: SiteSpec) -> list[str]:
@@ -193,7 +191,7 @@ def web_service_lines(spec: SiteSpec) -> list[str]:
     project = domain_to_project(spec.domain)
     if spec.site_uid is None:
         raise ValueError("web_service_lines requires spec.site_uid; allocate it via ensure_site_scaffold")
-    router_rule = _router_rule(spec.domain, wildcard=spec.letsencrypt == "wildcard")
+    router_rule = _router_rule(spec.domain, wildcard=spec.letsencrypt == "wildcard", aliases=spec.aliases)
     cloudflare_only = site_exists(spec.domain) and site_security.load_security(spec.domain)["cloudflare_only"]
     user = f"{spec.site_uid}:{spec.site_uid}"
     lines = [
@@ -419,6 +417,25 @@ def compose_content(spec: SiteSpec) -> str:
 def generated_secret() -> str:
     """Generated secret."""
     return secrets.token_urlsafe(32)
+
+
+SITE_TITLE_MAX = 120
+
+
+def normalize_site_title(title: str | None, *, domain: str) -> str:
+    """Return a bounded, control-free WordPress title (domain when blank)."""
+    if title is None:
+        return domain
+    if not isinstance(title, str):
+        raise ValueError("site title must be a string")
+    cleaned = title.strip()
+    if not cleaned:
+        return domain
+    if len(cleaned) > SITE_TITLE_MAX:
+        raise ValueError(f"site title is too long (max {SITE_TITLE_MAX} characters)")
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in cleaned):
+        raise ValueError("site title contains control characters")
+    return cleaned
 
 
 def php_ini_content(spec: SiteSpec) -> str:
@@ -1085,9 +1102,11 @@ def provision_wordpress_site(
     admin_password: str,
     *,
     wp_version: str | None = None,
+    title: str | None = None,
 ) -> RuntimeResult:
     """Provision wordpress site."""
     validate_domain(domain)
+    resolved_title = normalize_site_title(title, domain=domain)
     if runtime_skip_requested():
         return RuntimeResult(0, "wordpress provisioning skipped by WPFY_SKIP_RUNTIME=1", skipped=True)
     if not docker_available():
@@ -1128,7 +1147,7 @@ def provision_wordpress_site(
         "core",
         "install",
         f"--url={scheme}://{domain}",
-        f"--title={domain}",
+        f"--title={resolved_title}",
         f"--admin_user={admin_user}",
         f"--admin_email={admin_email}",
         "--skip-email",

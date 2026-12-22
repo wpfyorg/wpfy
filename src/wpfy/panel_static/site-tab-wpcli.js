@@ -56,7 +56,7 @@ export async function render(ctx, domain) {
       await withBusy(run, async () => {
         show({ prompt: commandText, lines: ["Running…"] });
         const response = await api(`/api/sites/${encodedDomain}/wp`, {
-          method: "POST", body: { args }, signal: ctx.signal,
+          method: "POST", body: { args, confirm: commandText }, signal: ctx.signal,
         });
         if (ctx.signal.aborted) return;
         const job = await pollJob(response.job_id, { signal: ctx.signal });

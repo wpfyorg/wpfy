@@ -43,6 +43,10 @@ DEFAULT_PHP_MAX_EXECUTION_TIME: Final = "300"
 DEFAULT_PHP_MAX_INPUT_TIME: Final = "300"
 DEFAULT_PHP_MAX_INPUT_VARS: Final = "3000"
 DEFAULT_PHP_UPLOAD_MAX_SIZE: Final = "64M"
+MAX_ALIASES: Final = 50
+ALIAS_DOMAIN_RE: Final = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
 _SIZE_VALUE = re.compile(r"^\d{1,6}[KMG]?$")
 _INTEGER_VALUE = re.compile(r"^\d{1,6}$")
 PHP_SETTING_FIELDS: Final = {
@@ -107,6 +111,41 @@ def validate_adminer_port(value: str) -> str:
     return value
 
 
+def validate_alias_domain(value: str) -> str:
+    """Validate a lowercase DNS alias domain."""
+    if not isinstance(value, str) or len(value) > 253 or ALIAS_DOMAIN_RE.fullmatch(value) is None:
+        raise ValueError(f"invalid alias domain: {value!r}")
+    return value
+
+
+def normalize_aliases(domain: str, values: object) -> tuple[str, ...]:
+    """Return unique valid aliases excluding the primary domain, bounded."""
+    if not isinstance(values, (list, tuple)):
+        return ()
+    aliases: list[str] = []
+    for value in values:
+        if len(aliases) >= MAX_ALIASES:
+            break
+        if not isinstance(value, str) or value == domain or value in aliases:
+            continue
+        try:
+            validate_alias_domain(value)
+        except ValueError:
+            continue
+        aliases.append(value)
+    return tuple(aliases)
+
+
+def router_rule(domain: str, aliases: tuple[str, ...] = (), *, wildcard: bool = False) -> str:
+    """Render the Traefik Host rule for a site and its explicit aliases."""
+    hosts = [domain, *(alias for alias in normalize_aliases(domain, aliases) if alias != domain)]
+    rule = " || ".join(f"Host(`{host}`)" for host in hosts)
+    if wildcard:
+        escaped = re.escape(domain)
+        rule += f" || HostRegexp(`^.+\\.{escaped}$`)"
+    return rule
+
+
 def validate_php_setting(name: str, value: str) -> str:
     """Validate php setting."""
     field = PHP_SETTING_FIELDS.get(name)
@@ -140,6 +179,7 @@ class SiteDefinition:
     php_max_input_vars: str = DEFAULT_PHP_MAX_INPUT_VARS
     php_upload_max_size: str = DEFAULT_PHP_UPLOAD_MAX_SIZE
     site_uid: int | None = None
+    aliases: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, domain: str, values: dict[str, str]) -> SiteDefinition:
@@ -155,8 +195,13 @@ class SiteDefinition:
         )
         letsencrypt_value = values.get("LETSENCRYPT_MODE", "")
         letsencrypt = None if letsencrypt_value in ("", "disabled") else letsencrypt_value
+        resolved_domain = values.get("DOMAIN", domain)
+        aliases = normalize_aliases(
+            resolved_domain,
+            [item for item in values.get("ALIASES", "").split(",") if item],
+        )
         return cls(
-            domain=values.get("DOMAIN", domain),
+            domain=resolved_domain,
             flavor=flavor,
             use_mysql=flavor in MYSQL_FLAVORS,
             use_redis=object_cache == "redis",
@@ -189,6 +234,7 @@ class SiteDefinition:
                 "php_upload_max_size", values.get("PHP_UPLOAD_MAX_SIZE", DEFAULT_PHP_UPLOAD_MAX_SIZE),
             ),
             site_uid=int(values["SITE_UID"]) if values.get("SITE_UID") else None,
+            aliases=aliases,
         )
 
     def env_values(self, existing: dict[str, str], generated_secret: Callable[[], str]) -> list[tuple[str, str]]:
@@ -209,6 +255,7 @@ class SiteDefinition:
             ("PHP_MAX_INPUT_TIME", validate_php_setting("php_max_input_time", self.php_max_input_time)),
             ("PHP_MAX_INPUT_VARS", validate_php_setting("php_max_input_vars", self.php_max_input_vars)),
             ("PHP_UPLOAD_MAX_SIZE", validate_php_setting("php_upload_max_size", self.php_upload_max_size)),
+            ("ALIASES", ",".join(normalize_aliases(self.domain, self.aliases))),
         ]
         if self.site_uid is not None:
             values.append(("SITE_UID", str(self.site_uid)))
@@ -254,6 +301,9 @@ class SiteDefinition:
             metadata["sftp_enabled"] = True
         if self.adminer_port:
             metadata["adminer_enabled"] = True
+        aliases = normalize_aliases(self.domain, self.aliases)
+        if aliases:
+            metadata["aliases"] = list(aliases)
         return metadata
 
 

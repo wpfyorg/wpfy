@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import os
+from pathlib import Path
+import re
+import stat
 
 from . import site_cache
 from .php_runtime import DEFAULT_PHP_VERSION, SUPPORTED_PHP_VERSIONS
@@ -14,12 +18,13 @@ from .site_layout import (
     bootstrap_site_files,
     ensure_site_scaffold,
     generated_secret,
+    normalize_site_title,
     provision_wordpress_site,
     remove_site_scaffold,
     site_info,
     wordpress_install_state,
 )
-from .site_paths import env_path, read_env
+from .site_paths import env_path, read_env, site_dir, validate_domain
 from .site_runtime import RuntimeResult, compose_command, start_site_runtime, stop_site_runtime, wp_cli_command
 from .events import record_event
 from .certificate_lifecycle import preflight_ssl
@@ -69,6 +74,147 @@ def resolve_wp_admin_credentials(
     )
 
 
+CREDENTIALS_DIRNAME = "credentials"
+_WORDPRESS_CREDENTIAL_FILE = "wordpress-admin.txt"
+_CREDENTIAL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_DATABASE_USER_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
+
+def wordpress_credential_filename() -> str:
+    """Return the fixed filename for generated WordPress admin credentials."""
+    return _WORDPRESS_CREDENTIAL_FILE
+
+
+def database_user_credential_filename(user: str) -> str:
+    """Return the fixed filename for a generated database user password."""
+    if not isinstance(user, str) or _DATABASE_USER_RE.fullmatch(user) is None:
+        raise ValueError("invalid database user for credential handoff")
+    return f"database-user-{user}.txt"
+
+
+def site_credential_path(domain: str, filename: str) -> Path:
+    """Return the per-site restricted credential handoff path."""
+    validate_domain(domain)
+    if not isinstance(filename, str) or _CREDENTIAL_NAME_RE.fullmatch(filename) is None:
+        raise ValueError("invalid credential file name")
+    return site_dir(domain) / CREDENTIALS_DIRNAME / filename
+
+
+def store_site_credential(
+    domain: str,
+    filename: str,
+    *,
+    kind: str,
+    fields: tuple[tuple[str, str], ...],
+) -> Path:
+    """Write one generated credential to a private, symlink-safe site file.
+
+    The file is created in place with mode 0600 inside a mode-0700 per-site
+    credentials directory owned by the current user. Errors never include field
+    values (passwords).
+    """
+    path = site_credential_path(domain, filename)
+    for key, value in fields:
+        if not isinstance(key, str) or re.fullmatch(r"[a-z][a-z0-9_]*", key) is None:
+            raise ValueError("invalid credential field name")
+        if not isinstance(value, str) or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+            raise ValueError("invalid credential field value")
+    if not isinstance(kind, str) or not kind or any(ord(char) < 0x20 or ord(char) == 0x7F for char in kind):
+        raise ValueError("invalid credential kind")
+
+    root = site_dir(domain)
+    try:
+        root_info = os.lstat(root)
+    except FileNotFoundError:
+        raise OSError("site directory not found for credential handoff") from None
+    if stat.S_ISLNK(root_info.st_mode) or not stat.S_ISDIR(root_info.st_mode):
+        raise OSError("unsafe site directory for credential handoff")
+
+    directory = root / CREDENTIALS_DIRNAME
+    try:
+        dir_info = os.lstat(directory)
+    except FileNotFoundError:
+        try:
+            os.mkdir(directory, 0o700)
+        except FileExistsError:
+            pass
+        dir_info = os.lstat(directory)
+    if stat.S_ISLNK(dir_info.st_mode) or not stat.S_ISDIR(dir_info.st_mode):
+        raise OSError("unsafe credentials directory")
+    if dir_info.st_uid != os.geteuid():
+        raise OSError("credentials directory is not owned by the current user")
+
+    dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        opened = os.fstat(dir_fd)
+        if not stat.S_ISDIR(opened.st_mode) or opened.st_uid != os.geteuid():
+            raise OSError("unsafe credentials directory")
+        os.fchmod(dir_fd, 0o700)
+        try:
+            existing = os.stat(filename, dir_fd=dir_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            existing = None
+        if existing is not None:
+            if not stat.S_ISREG(existing.st_mode) or existing.st_uid != os.geteuid():
+                raise OSError("unsafe existing credential file")
+        try:
+            file_fd = os.open(
+                filename,
+                os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=dir_fd,
+            )
+        except OSError:
+            raise OSError("failed to open credential file safely") from None
+        try:
+            file_info = os.fstat(file_fd)
+            if not stat.S_ISREG(file_info.st_mode) or file_info.st_uid != os.geteuid():
+                raise OSError("unsafe credential file")
+            os.fchmod(file_fd, 0o600)
+            content = "\n".join([
+                f"# WPFY generated {kind} credential for {domain}",
+                f"# Owner-only file (mode 0600). Retrieve locally: {path}",
+                "# Move the password to a password manager, then delete this file.",
+                *(f"{key}={value}" for key, value in fields),
+                "",
+            ])
+            try:
+                with os.fdopen(file_fd, "w", encoding="utf-8") as handle:
+                    file_fd = -1
+                    handle.write(content)
+                    handle.flush()
+            except OSError:
+                raise OSError("failed to write credential file safely") from None
+            finally:
+                if file_fd >= 0:
+                    os.close(file_fd)
+        except OSError:
+            raise
+    finally:
+        os.close(dir_fd)
+    return path
+
+
+def store_wordpress_admin_credential(domain: str, *, user: str, email: str, password: str) -> Path:
+    """Persist generated WordPress admin credentials for one-time local retrieval."""
+    return store_site_credential(
+        domain,
+        _WORDPRESS_CREDENTIAL_FILE,
+        kind="WordPress admin",
+        fields=(("user", user), ("email", email), ("password", password)),
+    )
+
+
+def store_database_user_credential(domain: str, *, user: str, password: str) -> Path:
+    """Persist a generated database user password for one-time local retrieval."""
+    return store_site_credential(
+        domain,
+        database_user_credential_filename(user),
+        kind="database user",
+        fields=(("user", user), ("password", password)),
+    )
+
+
 @dataclass(frozen=True)
 class CreateSiteRequest:
     """Site creation request."""
@@ -85,6 +231,7 @@ class CreateSiteRequest:
     # Carried for contract completeness; resolution stays at the caller via
     # resolve_wp_admin_credentials so the value never needs repr/logging here.
     admin_password: str | None = None
+    title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -269,6 +416,10 @@ def create_site(
         letsencrypt=request.letsencrypt,
         dns_provider=request.dns_provider,
     )
+    try:
+        normalize_site_title(request.title, domain=request.domain)
+    except ValueError as exc:
+        raise SiteLifecycleError(str(exc)) from exc
     report = progress or (lambda message: None)
     proxied = False
     preflight_message: str | None = None
@@ -367,12 +518,15 @@ def create_site(
             admin = credentials()
             wordpress_admin_user = admin.user
             report("wordpress-provision")
+            provision_kwargs: dict[str, object] = {"wp_version": request.wp_version}
+            if request.title is not None and request.title.strip():
+                provision_kwargs["title"] = normalize_site_title(request.title, domain=request.domain)
             provision = provision_wordpress_site(
                 request.domain,
                 admin.user,
                 admin.email,
                 admin.password,
-                wp_version=request.wp_version,
+                **provision_kwargs,
             )
             wordpress_message = provision.message
             exit_code = provision.exit_code

@@ -13,7 +13,7 @@ from .site_layout import (
     generated_secret,
 )
 from .site_paths import compose_path, env_path, read_env, read_text, site_exists, validate_domain
-from .site_runtime import RuntimeResult, compose_command, runtime_skip_requested
+from .site_runtime import RuntimeResult, compose_command, docker_available, runtime_skip_requested
 from .events import record_event
 from . import firewall_ports
 
@@ -304,13 +304,20 @@ def sftp_status(domain: str) -> RuntimeResult:
     if not env_has_password and not compose_has_sftp:
         return RuntimeResult(0, f"sftp: disabled for {domain}", ran=True)
 
-    proc = compose_command(domain, "ps", "sftp")
     container_running = False
     container_info = "no sftp container"
-    if proc.returncode == 0 and proc.stdout.strip():
-        container_info = _redact_secrets(proc.stdout.strip())
-        ps_lines = [l for l in proc.stdout.splitlines() if l.strip()]
-        container_running = len(ps_lines) > 1
+    if runtime_skip_requested() or not docker_available():
+        container_info = "runtime unavailable"
+    else:
+        try:
+            proc = compose_command(domain, "ps", "sftp")
+        except OSError:
+            container_info = "runtime unavailable"
+        else:
+            if proc.returncode == 0 and proc.stdout.strip():
+                container_info = _redact_secrets(proc.stdout.strip())
+                ps_lines = [l for l in proc.stdout.splitlines() if l.strip()]
+                container_running = len(ps_lines) > 1
 
     lines = [
         f"sftp status for {domain}:",
