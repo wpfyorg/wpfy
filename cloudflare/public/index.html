@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#f4f7fb">
+    <title>WPFY fleet</title>
+    <link rel="stylesheet" href="/dashboard.css">
+    <script type="module" src="/dashboard.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="wordmark" href="#main" aria-label="WPFY fleet home"><span class="brand-mark" aria-hidden="true">W</span><span>wpfy<span class="wordmark-tail"> / fleet</span></span></a>
+      <div class="topbar-right">
+        <span class="access-note"><span class="access-dot" aria-hidden="true"></span>Authenticated</span>
+        <button class="button button-secondary" id="refresh-button" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <main id="main" class="page-shell">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">Infrastructure</p>
+          <h1>Fleet</h1>
+          <p class="intro">Manage enrolled servers and review remote jobs.</p>
+        </div>
+        <button class="button button-primary" id="open-enroll-button" type="button">Add server</button>
+      </div>
+
+      <p id="status-message" class="notice notice-info" role="status" aria-live="polite">Loading fleet…</p>
+      <div id="error-message" class="notice notice-error" role="alert" hidden></div>
+
+      <section class="fleet-section" aria-labelledby="servers-heading">
+        <div class="section-heading">
+          <div>
+            <h2 id="servers-heading">Servers</h2>
+            <p class="section-copy" id="servers-summary">Current enrollment and check-in state.</p>
+          </div>
+          <span class="count-badge" id="server-count">0</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Server</th><th scope="col">Status</th><th scope="col">Last check-in</th><th scope="col">Sites</th></tr>
+            </thead>
+            <tbody id="servers-body">
+              <tr><td colspan="4" class="empty-cell">Loading servers…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="detail-grid" aria-label="Selected server details">
+        <section class="fleet-section detail-section" aria-labelledby="server-detail-heading">
+          <div class="section-heading detail-heading">
+            <div>
+              <h2 id="server-detail-heading">Server details</h2>
+              <p class="section-copy" id="server-detail-copy">Select a server to inspect its inventory.</p>
+            </div>
+            <button class="button button-danger button-small" id="revoke-button" type="button" hidden>Revoke access</button>
+          </div>
+          <div id="inventory-content" class="inventory-content">
+            <p class="empty-copy">No server selected.</p>
+          </div>
+        </section>
+
+        <section class="fleet-section detail-section" aria-labelledby="jobs-heading">
+          <div class="section-heading detail-heading">
+            <div>
+              <h2 id="jobs-heading">Remote jobs</h2>
+              <p class="section-copy">Latest jobs for the selected server.</p>
+            </div>
+          </div>
+          <form id="job-form" class="job-form" hidden>
+            <div class="field-row">
+              <div class="field">
+                <label for="job-domain">Site</label>
+                <select id="job-domain" name="domain" required></select>
+              </div>
+              <div class="field">
+                <label for="job-operation">Action</label>
+                <select id="job-operation" name="operation" required>
+                  <option value="site.health">Health check</option>
+                  <option value="site.start">Start site</option>
+                  <option value="site.stop">Stop site</option>
+                  <option value="site.restart">Restart site</option>
+                </select>
+              </div>
+            </div>
+            <p class="runtime-note">Health checks work by default. Start, stop, and restart need local opt-in on the server.</p>
+            <button class="button button-primary" id="queue-job-button" type="submit">Queue job</button>
+          </form>
+          <p id="jobs-empty" class="empty-copy">Select an enrolled server to view its jobs.</p>
+          <ol id="jobs-list" class="jobs-list" aria-live="polite"></ol>
+        </section>
+      </section>
+
+      <section class="fleet-section feature-workspace" aria-labelledby="features-heading">
+        <div class="section-heading">
+          <div>
+            <h2 id="features-heading">Remote management</h2>
+            <p class="section-copy">Each action runs on the selected server only when it is locally allowed there. Destructive actions require confirmation.</p>
+          </div>
+        </div>
+        <div id="feature-tabs" class="feature-tabs" role="tablist" aria-label="Management features"></div>
+        <div id="feature-panel" class="feature-panel" role="tabpanel">
+          <p class="empty-copy">Select a server and feature.</p>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="enrollment-dialog" class="dialog" aria-labelledby="enrollment-title">
+      <form method="dialog" class="dialog-close-form"><button class="icon-button" aria-label="Close enrollment details">×</button></form>
+      <div class="dialog-content">
+        <p class="eyebrow">One-time enrollment</p>
+        <h2 id="enrollment-title">Connect this server</h2>
+        <p class="dialog-copy">Run this command on the server. It prompts for the token privately; do not put the token in the command.</p>
+        <ol class="enroll-steps">
+          <li><span>Run</span><code id="enroll-command"></code></li>
+          <li><span>Enter this token when prompted</span><div class="token-row"><code id="enrollment-token" class="token-value"></code><button id="copy-token-button" class="button button-secondary button-small" type="button">Copy token</button></div></li>
+          <li><span>Start the agent and keep it running</span><code>sudo /opt/wpfy/venv/bin/python -m wpfy.agent run</code></li>
+        </ol>
+        <p class="token-expiry" id="token-expiry"></p>
+        <p id="copy-status" class="visually-hidden" role="status" aria-live="polite"></p>
+        <button class="button button-primary dialog-done" id="close-enrollment-button" type="button">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="server-dialog" class="dialog" aria-labelledby="server-dialog-title">
+      <form method="dialog" class="dialog-close-form"><button class="icon-button" aria-label="Close add server">×</button></form>
+      <div class="dialog-content">
+        <p class="eyebrow">Fleet enrollment</p>
+        <h2 id="server-dialog-title">Add a server</h2>
+        <form id="server-form" class="server-form">
+          <label class="server-name-label" for="server-name">Server name</label>
+          <input id="server-name" name="name" type="text" maxlength="80" autocomplete="off" required aria-describedby="server-name-hint server-form-error">
+          <p id="server-name-hint" class="field-hint">Up to 80 characters.</p>
+          <p id="server-form-error" class="form-error" role="alert" hidden></p>
+          <div class="form-actions">
+            <button class="button button-secondary" id="cancel-server-button" type="button">Cancel</button>
+            <button class="button button-primary" id="create-server-button" type="submit">Create enrollment</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+  </body>
+</html>

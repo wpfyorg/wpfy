@@ -639,6 +639,7 @@ sync_source() {
         --exclude '.pytest_cache/' \
         --exclude '__pycache__' \
         --exclude 'cloudpanel-audit/' \
+        --exclude '/cloudflare/' \
         --exclude 'graphify-out/' \
         --exclude 'logs/' \
         --exclude 'tests/' \

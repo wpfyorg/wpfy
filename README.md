@@ -2,15 +2,62 @@
 
 # WPFY
 
-WPFY is a self-hosted **WordPress control panel and CLI** for Ubuntu servers. Create sites, issue HTTPS certificates, run WP-CLI, and schedule backups from your own VPS.
+WPFY is a self-hosted **WordPress control panel and CLI**. Deploy the panel to your Cloudflare account and connect one or more Ubuntu servers. Each WordPress site runs in its own Docker Compose project on your VPS.
 
-Each site gets its own **Docker Compose project**, PHP version, database, files, and private network. You can upgrade PHP on a staging site without changing the store next door.
+[![Install with Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/wpfyorg/wpfy/tree/main/cloudflare)
 
-### [Install with Cloudflare →](https://wpfy.org/install/)
+**[Install with Cloudflare →](https://deploy.workers.cloudflare.com/?url=https://github.com/wpfyorg/wpfy/tree/main/cloudflare)** · [Setup guide](https://wpfy.org/install/) · [CLI commands](#commands) · [Releases](https://github.com/wpfyorg/wpfy/releases)
 
-Run WPFY on your own Ubuntu 24.04 VPS with the pinned v1.0.0 installer. Cloudflare DNS is optional (and required for wildcard SSL); the Cloudflare control-plane agent is an invitation-only preview — not hosted WordPress and not a one-click deploy.
+## Quick start
 
-[Install WPFY](#quick-start) · [Open the panel](#the-panel) · [CLI commands](#commands) · [Releases](https://github.com/wpfyorg/wpfy/releases)
+### 1. Deploy the panel
+
+The button opens Cloudflare’s deployment wizard. Sign in, connect GitHub, and choose a Worker and a **new** D1 database. Set **`PANEL_PASSWORD`** as a secret. Generate a unique password with `openssl rand -hex 32` and save it in your password manager.
+
+Keep the default deploy command. Cloudflare provisions D1, applies the migrations, and publishes the dashboard. Open the HTTPS Workers URL and sign in as **`admin`** with that password. For multi-user access and MFA, see [Cloudflare Access setup](cloudflare/README.md).
+
+### 2. Install the VPS runtime and agent
+
+Use a fresh Ubuntu 24.04 VPS with sudo and Git. The agent is included on `main`, **not** in the older v1.0.0 release. Review the source before running the installer.
+
+```bash
+git clone https://github.com/wpfyorg/wpfy.git
+cd wpfy
+less wpfy
+sudo bash ./wpfy
+wpfy stack acme-email admin@example.com
+wpfy stack install --nginx --php 8.3 --mariadb --wpcli
+```
+
+Replace the email with your Let's Encrypt contact. The VPS runs Docker and the agent, not a second dashboard.
+
+### 3. Connect your VPS
+
+Choose **Add server** in the panel and run the command it generates on your VPS. Enter the one-time token at the prompt. Then start the agent:
+
+```bash
+sudo /opt/wpfy/venv/bin/python -m wpfy.agent run
+```
+
+Keep the agent running under a service manager for continuous polling. It connects outbound over HTTPS and defaults to health checks only. [Enable additional operations locally](cloudflare/README.md#connect-a-vps).
+
+### 4. Create a WordPress site
+
+Point your domain at the server, allow inbound HTTP and HTTPS, and replace the example domain and address below. If you publish an AAAA record, it must reach the same server over IPv6.
+
+```bash
+wpfy site create example.com --wp --php 8.3 --email admin@example.com -le
+wpfy site status example.com
+```
+
+Save the administrator credentials and open `https://example.com/wp-admin/`. Site traffic goes to your VPS. Your sites and CLI keep working if the panel is offline.
+
+## The panel
+
+New installations use [Cloudflare Workers and D1](cloudflare/README.md). Hosting the web panel on a VPS is **deprecated**. Existing local installations are not removed. Verify agent enrollment before retiring a legacy service.
+
+<details>
+<summary>Legacy VPS panel screenshots (demo data)</summary>
 
 <table>
   <tr>
@@ -24,93 +71,6 @@ Run WPFY on your own Ubuntu 24.04 VPS with the pinned v1.0.0 installer. Cloudfla
     <td align="center"><a href=".github/assets/wpfy-events.png"><img src=".github/assets/wpfy-events.png" alt="Filter recent sign-ins and site operations by outcome" width="320"></a><br>Event history</td>
   </tr>
 </table>
-
-*Local panel with demo sites. The demo runs without Docker, so sites appear as degraded. Click any screenshot to enlarge it.*
-
-## Quick start
-
-Start with a **fresh Ubuntu 24.04 VPS** and sudo access. Point your domain’s A record at the server. If you publish an AAAA record, it must reach the same server over IPv6. Allow inbound HTTP and HTTPS on ports 80 and 443.
-
-### 1. Install WPFY
-
-Review the installer before running it. This command pins [v1.0.0](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0) and checks the source archive against the SHA-256 published with that release.
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/wpfyorg/wpfy/v1.0.0/install.sh
-less install.sh
-
-sudo WPFY_REF=v1.0.0 \
-  WPFY_SOURCE_SHA256=df97207db347d03cc1d93348297419af4e08de32f7679685085cc5b61d83693a \
-  bash install.sh
-```
-
-The installer sets up Docker Engine, Docker Compose, and the WPFY CLI. For a preview, add `--dry-run` after `install.sh`. Installation logs go to `/var/log/wpfy/install.log`.
-
-### 2. Create your first WordPress site
-
-Replace `example.com` and the contact email below. Set the Let’s Encrypt contact **before** starting the shared proxy.
-
-```bash
-wpfy stack acme-email admin@example.com
-wpfy stack install --nginx --php 8.3 --mariadb --wpcli
-wpfy site create example.com --wp --php 8.3 --email admin@example.com -le
-wpfy site status example.com
-```
-
-Save the administrator credentials, then open `https://example.com/wp-admin/`. If DNS is still propagating, omit `-le` and run `wpfy site ssl example.com --letsencrypt` later.
-
-## Install with Cloudflare
-
-Follow the step-by-step guide at **[wpfy.org/install/](https://wpfy.org/install/)**. It covers three clearly separated routes:
-
-- **Stable (v1.0.0):** the pinned installer above on a fresh Ubuntu 24.04 VPS. Cloudflare is not required.
-- **Cloudflare DNS for WordPress (optional):** point your domain at your VPS through Cloudflare, proxied or DNS-only. Wildcard Let’s Encrypt certificates require Cloudflare DNS and `wpfy dns cloudflare` credentials.
-- **Cloudflare control-plane agent (Preview, invite only):** the public repository on `main` contains the outbound VPS agent, not the Worker dashboard. Enrollment requires an agent-capable installation and an administrator invitation to an existing dashboard. There is no public one-click deploy, and Cloudflare does not host WordPress.
-
-See the [WPFY docs](https://docs.wpfy.org/) for command reference.
-
-## The panel
-
-**One VPS:** Use the built-in web panel. It runs on the server and needs no Cloudflare account.
-
-**Multiple VPSs:** The optional Cloudflare dashboard uses Workers and D1. Each enrolled server polls over outbound HTTPS, so you don’t need to expose a management port. WordPress traffic still goes to your VPS.
-
-<details>
-<summary><strong>Open the local panel over SSH</strong></summary>
-
-From your workstation, connect to the server and forward the panel port:
-
-```bash
-ssh -L 8642:127.0.0.1:8642 user@your-server
-```
-
-In that SSH session, run:
-
-```bash
-wpfy panel --local
-```
-
-Open the local URL printed by WPFY and keep the SSH session open. Treat setup links and tokens like passwords. For repeat access, create a named administrator account and enable TOTP.
-
-To publish the panel on a domain, use `wpfy panel expose`. It checks DNS, named-user authentication, and TOTP enrollment before publishing. The `--no-domain` option uses a self-signed certificate; prefer the SSH tunnel for temporary access.
-
-</details>
-
-<details>
-<summary><strong>Connect a VPS to an existing Cloudflare dashboard</strong> · Preview</summary>
-
-The agent is available on `main`, **not in the v1.0.0 installer above**. This public repository contains the VPS agent, not the Worker dashboard. You need an agent-capable installation and an administrator invitation from an existing dashboard.
-
-1. Choose **Add server** in the dashboard and copy the server ID and single-use enrollment token.
-2. Run the enrollment command shown there using the Python environment that contains WPFY. Enter the token at the prompt, not on the command line.
-3. Run one poll and check that the server and its sites appear in the dashboard.
-
-```bash
-python3 -m wpfy.agent enroll --url https://panel.example.com --server-id SERVER_UUID
-python3 -m wpfy.agent run --once
-```
-
-For continuous polling, run `python3 -m wpfy.agent run` under a service manager. Health checks are enabled by default. Other operations require explicit permission on the VPS. The local CLI and running sites remain available if the dashboard is offline.
 
 </details>
 
@@ -195,7 +155,7 @@ Traefik routes each domain to its site’s Nginx container. Only that web contai
 
 The [v1.0.0 release notes](https://github.com/wpfyorg/wpfy/releases/tag/v1.0.0) describe live testing on Ubuntu 24.04. Gaps include real-provider S3 testing, authentication under distributed load, external IPv4 bans, refusal of an IPv4-only edge network on Docker 29.7.2, and the domainless panel on dual-stack hosts.
 
-WPFY does not migrate an existing host-installed WordPress stack. phpMyAdmin, Adminer, and Composer helpers only pull images. The preview agent and the local panel do not have identical capabilities.
+WPFY does not migrate an existing host-installed WordPress stack. phpMyAdmin, Adminer, and Composer helpers only pull images. The agent and the legacy local panel do not have identical capabilities.
 
 </details>
 

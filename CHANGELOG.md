@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Deprecated
+
+- Hosting the panel on the VPS. Existing commands remain available for migration.
+  Deploy the panel to Cloudflare Workers and D1 and connect servers with the outbound agent.
+
 ### Added
 
 - Remote dashboard management features with a shared typed, bounded Worker/agent

@@ -2,7 +2,7 @@
 
 This roadmap reflects current intent and will evolve with feedback. Nothing here is a committed delivery date. For what already shipped, see [CHANGELOG.md](CHANGELOG.md); for architectural decisions, see the ADR log linked from `wpfy-docs`.
 
-The panel now runs on the rebuilt Tabler client (ADR 0032) with a host firewall page (ufw + fail2ban), and exposure has two opt-in paths — domainless self-signed exposure (ADR 0033) alongside domain-based Traefik exposure behind the new Docker socket proxy (ADR 0034). The items below build on that baseline.
+New panels deploy to Cloudflare Workers and D1. The VPS-hosted panel is deprecated and retained for existing installations. The legacy panel runs on the rebuilt Tabler client (ADR 0032) with a host firewall page (ufw + fail2ban), and exposure has two opt-in paths — domainless self-signed exposure (ADR 0033) alongside domain-based Traefik exposure behind the new Docker socket proxy (ADR 0034). The items below build on that baseline.
 
 ## Near-term (v1 gates)
 

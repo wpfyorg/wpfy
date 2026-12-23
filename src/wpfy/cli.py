@@ -2215,12 +2215,10 @@ def add_panel_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
     parser = _add_parser(
         subparsers,
         "panel",
-        help="Serve or administer the local browser control panel.",
+        help="Deprecated: manage an existing VPS panel. Deploy new panels on Cloudflare.",
         epilog=(
-            "By default the panel binds to this host's public address over plain HTTP; "
-            "use `wpfy panel expose --domain <domain>` to serve it over TLS.\n"
-            "Pass --local to bind 127.0.0.1 instead; remote access over loopback: "
-            "ssh -L 8642:127.0.0.1:8642 <server>, then open the URL locally.\n"
+            "Deprecated: deploy new panels on Cloudflare at https://wpfy.org/install/. "
+            "For legacy maintenance, --local restricts the listener to loopback."
         ),
     )
     parser.add_argument("--host", default=None, help="bind address; defaults to this host's public address")
@@ -2277,7 +2275,7 @@ def add_panel_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
 
     service = _add_parser(commands, "service", help="Manage the edge-bound panel systemd service.")
     service_commands = service.add_subparsers(dest="panel_service_command")
-    install = _add_parser(service_commands, "install", help="Install and start the panel service.")
+    install = _add_parser(service_commands, "install", help="Deprecated: install the legacy VPS panel service.")
     install.add_argument("--port", type=int, default=panel.DEFAULT_PANEL_PORT)
     install.set_defaults(handler=handle_panel_exposure)
     _add_parser(service_commands, "remove", help="Stop and remove the panel service.").set_defaults(
@@ -4787,6 +4785,9 @@ def run(argv: Iterable[str] | None = None) -> int:
 
     if getattr(args, "command", None) != "telemetry":
         telemetry.maybe_send_async()
+    if args.handler in (handle_panel, handle_panel_exposure) and getattr(args, "panel_service_command", None) != "remove":
+        print("Deprecated: VPS-hosted panels are for legacy installations. "
+              "Deploy the panel on Cloudflare: https://wpfy.org/install/", file=sys.stderr)
     result = args.handler(args)
     if result.raw_output:
         sys.stdout.write(result.message)

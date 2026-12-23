@@ -1,0 +1,1 @@
+ALTER TABLE jobs ADD COLUMN params_json TEXT NOT NULL DEFAULT '{}';
