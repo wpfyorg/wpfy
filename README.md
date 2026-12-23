@@ -6,6 +6,10 @@ WPFY is a self-hosted **WordPress control panel and CLI** for Ubuntu servers. Cr
 
 Each site gets its own **Docker Compose project**, PHP version, database, files, and private network. You can upgrade PHP on a staging site without changing the store next door.
 
+### [Install with Cloudflare →](https://wpfy.org/install/)
+
+Run WPFY on your own Ubuntu 24.04 VPS with the pinned v1.0.0 installer. Cloudflare DNS is optional (and required for wildcard SSL); the Cloudflare control-plane agent is an invitation-only preview — not hosted WordPress and not a one-click deploy.
+
 [Install WPFY](#quick-start) · [Open the panel](#the-panel) · [CLI commands](#commands) · [Releases](https://github.com/wpfyorg/wpfy/releases)
 
 <table>
@@ -54,6 +58,16 @@ wpfy site status example.com
 ```
 
 Save the administrator credentials, then open `https://example.com/wp-admin/`. If DNS is still propagating, omit `-le` and run `wpfy site ssl example.com --letsencrypt` later.
+
+## Install with Cloudflare
+
+Follow the step-by-step guide at **[wpfy.org/install/](https://wpfy.org/install/)**. It covers three clearly separated routes:
+
+- **Stable (v1.0.0):** the pinned installer above on a fresh Ubuntu 24.04 VPS. Cloudflare is not required.
+- **Cloudflare DNS for WordPress (optional):** point your domain at your VPS through Cloudflare, proxied or DNS-only. Wildcard Let’s Encrypt certificates require Cloudflare DNS and `wpfy dns cloudflare` credentials.
+- **Cloudflare control-plane agent (Preview, invite only):** the public repository on `main` contains the outbound VPS agent, not the Worker dashboard. Enrollment requires an agent-capable installation and an administrator invitation to an existing dashboard. There is no public one-click deploy, and Cloudflare does not host WordPress.
+
+See the [WPFY docs](https://docs.wpfy.org/) for command reference.
 
 ## The panel
 
